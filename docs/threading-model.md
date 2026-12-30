@@ -67,6 +67,22 @@ Shared behavior across both session implementations:
 - responses are buffered and written strictly in request order
 - once `Connection: close` is observed, Warp stops accepting new requests on that connection and drains what is already accepted
 
+### Header-first reads and 100 Continue
+
+Both sessions read the headers first. The same Beast parser, connection buffer, 10,000-byte
+body limit and 30-second read deadline cover the entire request. The parser consumes any
+buffered body bytes and leaves the next pipelined request in the buffer.
+
+For HTTP/1.1 requests with `Expect: 100-continue`, Warp sends `100 Continue` only if more
+body bytes are needed. The interim response waits behind earlier final responses and
+keeps the same sequence number for the final response. Only a complete request reaches
+routing and interceptors. HTTP/1.0 requests ignore the `100-continue` expectation.
+
+Warp rejects unsupported expectations with 417 and closes the connection. Invalid framing
+or a declared body over the limit takes precedence. A chunked upload can still receive
+400 or 413 after the interim response. See [RFC 9110 §10.1.1](https://www.rfc-editor.org/rfc/rfc9110.html#section-10.1.1)
+and the [curl example](../examples/codegen/README.md).
+
 ### Request parsing failures
 
 Both sessions stop reading on a framing error. If the connection is still writable, the

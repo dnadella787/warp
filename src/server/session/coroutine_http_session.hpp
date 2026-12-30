@@ -1,8 +1,8 @@
 #pragma once
 
+#include <chrono>
 #include <map>
 #include <memory>
-#include <optional>
 #include <string_view>
 
 #include <boost/asio/awaitable.hpp>
@@ -36,7 +36,7 @@ public:
 private:
 	boost::asio::awaitable<void> read_loop();
 	boost::asio::awaitable<void> write_loop();
-	boost::asio::awaitable<void> wait_for_read_ready();
+	boost::asio::awaitable<void> wait_for_read_ready(std::chrono::steady_clock::time_point deadline);
 	boost::asio::awaitable<void> wait_for_write_ready();
 	void fail_transport_start(std::string_view stage, boost::beast::error_code ec);
 	static boost::asio::awaitable<void> run_async_handler(std::shared_ptr<coroutine_http_session> self,
@@ -63,7 +63,7 @@ private:
 	std::map<std::size_t, request_context> request_ctxs_;
 	std::map<std::size_t, pending_write> pending_responses_;
 	connection_close_policy close_policy_ {};
-	std::optional<boost::beast::http::request_parser<boost::beast::http::string_body>> parser_;
+	std::chrono::steady_clock::time_point read_deadline_;
 	boost::asio::steady_timer read_signal_;
 	boost::asio::steady_timer write_signal_;
 	std::size_t next_request_sequence_ {0};

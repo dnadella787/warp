@@ -4,12 +4,11 @@
 
 namespace warp::server {
 
-// Beast can finish a request with a non-final or missing chunked coding as if it had no body.
-// RFC 9112 §6.3 requires rejecting it before trailing bytes can become the next request.
-inline bool
-invalid_transfer_encoding(const boost::beast::http::request_parser<boost::beast::http::string_body> &parser) {
-	const auto &req = parser.get();
-	return !parser.chunked() && req.find(boost::beast::http::field::transfer_encoding) != req.end();
+inline pending_write request_error_response(boost::beast::http::status result, unsigned version) {
+	response resp {result, version};
+	resp.keep_alive(false);
+	resp.prepare_payload();
+	return pending_write {.response = std::move(resp), .close_after_write = true};
 }
 
 inline std::optional<pending_write> request_error_response(boost::beast::error_code ec, unsigned version) {
@@ -30,10 +29,7 @@ inline std::optional<pending_write> request_error_response(boost::beast::error_c
 	else
 		return std::nullopt;
 
-	response resp {result, version};
-	resp.keep_alive(false);
-	resp.prepare_payload();
-	return pending_write {.response = std::move(resp), .close_after_write = true};
+	return request_error_response(result, version);
 }
 
 } // namespace warp::server

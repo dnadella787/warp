@@ -120,6 +120,145 @@ struct throwing_response_interceptor {
 
 } // namespace
 
+TYPED_TEST(HttpConnectionAndErrorIntegrationTest, ExpectContinueWaitsForBodyAndDispatchesOnce) {
+	auto events = std::make_shared<interceptor_event_log>();
+	support::server_fixture fixture(server::server_builder()
+	                                    .template interceptor<0>(ordered_recording_interceptor {events, "request"})
+	                                    .template interceptor<0>(response_recording_interceptor {events, "response"})
+	                                    .post<"/upload">([events](const request &req) {
+		                                    events->record(req.body());
+		                                    return response::ok(req.body(), "text/plain");
+	                                    }),
+	                                TypeParam {});
+	const std::string start = "POST /upload HTTP/1.1\r\nHost: localhost\r\nExpect: 100-Continue, 100-continue\r\n"
+	                          "Expect: 100-continue\r\n";
+	auto client = support::connect_client(fixture.port);
+	const auto upload = [&](std::string_view framing, std::string_view body) {
+		events->clear();
+		support::send_requests(*client, start + std::string(framing));
+		const auto interim = support::read_response(*client);
+		ASSERT_EQ(interim.result(), http::status::continue_);
+		EXPECT_EQ(interim.version(), 11);
+		EXPECT_EQ(interim.find(http::field::content_length), interim.end());
+		EXPECT_EQ(interim.find(http::field::transfer_encoding), interim.end());
+		EXPECT_TRUE(events->snapshot().empty());
+		support::send_requests(*client, body);
+		const auto final = support::read_response(*client);
+		EXPECT_EQ(final.result(), http::status::ok);
+		EXPECT_EQ(final.body(), "abc");
+		EXPECT_EQ(events->snapshot(), (std::vector<std::string> {"request", "abc", "response"}));
+	};
+	upload("Content-Length: 3\r\n\r\n", "abc");
+	upload("Content-Length: 3\r\n\r\na", "bc");
+	upload("Transfer-Encoding: chunked\r\n\r\n", "1\r\na\r\n2\r\nbc\r\n0\r\n\r\n");
+}
+
+TYPED_TEST(HttpConnectionAndErrorIntegrationTest, ExpectContinueOverTlsClosesAfterFinalResponse) {
+	support::server_fixture fixture(
+	    server::server_builder()
+	        .ssl_config(support::make_test_server_ssl_config())
+	        .post<"/upload">([](const request &req) { return response::ok(req.body(), "text/plain"); }),
+	    TypeParam {});
+	auto client = support::connect_tls_client(fixture.port);
+	support::send_requests(*client, "POST /upload HTTP/1.1\r\nHost: localhost\r\nExpect: 100-continue\r\n"
+	                                "Connection: close\r\nContent-Length: 3\r\n\r\n");
+	ASSERT_EQ(support::read_response(*client).result(), http::status::continue_);
+	support::send_requests(*client, "abc");
+	const auto final = support::read_response(*client);
+	EXPECT_EQ(final.body(), "abc");
+	EXPECT_FALSE(final.keep_alive());
+	EXPECT_TRUE(support::read_until_eof(*client));
+}
+
+TYPED_TEST(HttpConnectionAndErrorIntegrationTest, ExpectContinueHandlesEagerEmptyAndOrdinaryRequests) {
+	support::server_fixture fixture(server::server_builder().post<"/upload">(
+	                                    [](const request &req) { return response::ok(req.body(), "text/plain"); }),
+	                                TypeParam {});
+	const std::string start = "POST /upload HTTP/1.1\r\nHost: localhost\r\n";
+	const auto expect = start + "Expect: 100-continue\r\n";
+	auto client = support::connect_client(fixture.port);
+	support::send_requests(*client,
+	                       expect + "Content-Length: 3\r\n\r\nabc" + expect + "Content-Length: 0\r\n\r\n" + start +
+	                           "Content-Length: 3\r\n\r\ndef" +
+	                           "POST /upload HTTP/1.0\r\nExpect: 100-continue\r\nContent-Length: 3\r\n\r\nghi");
+	// TCP may split the first body from its headers. The parser unit test fixes that boundary.
+	auto first = support::read_response(*client);
+	if (first.result() == http::status::continue_)
+		first = support::read_response(*client);
+	EXPECT_EQ(first.body(), "abc");
+	const auto empty = support::read_response(*client);
+	EXPECT_EQ(empty.result(), http::status::ok);
+	EXPECT_TRUE(empty.body().empty());
+	EXPECT_EQ(support::read_response(*client).body(), "def");
+	EXPECT_EQ(support::read_response(*client).body(), "ghi");
+	EXPECT_TRUE(support::next_response_is_eof(*client));
+}
+
+TYPED_TEST(HttpConnectionAndErrorIntegrationTest, ExpectErrorsCloseWithoutDispatch) {
+	auto calls = std::make_shared<std::atomic<int>>(0);
+	support::server_fixture fixture(server::server_builder().post<"/upload">([calls](const request &) {
+		++*calls;
+		return response::ok();
+	}),
+	                                TypeParam {});
+	const std::string start = "POST /upload HTTP/1.1\r\nHost: localhost\r\nExpect: 100-continue\r\n";
+	const auto check = [&](std::string_view headers, http::status expected, std::string_view body = {}) {
+		SCOPED_TRACE(headers);
+		auto client = support::connect_client(fixture.port);
+		support::send_requests(*client, start + std::string(headers) + "\r\n\r\n");
+		if (!body.empty()) {
+			ASSERT_EQ(support::read_response(*client).result(), http::status::continue_);
+			support::send_requests(*client, body);
+		}
+		const auto resp = support::read_response(*client);
+		EXPECT_EQ(resp.result(), expected);
+		EXPECT_FALSE(resp.keep_alive());
+		EXPECT_TRUE(resp.body().empty());
+		EXPECT_TRUE(support::next_response_is_eof(*client));
+	};
+	check("Expect: unknown\r\nContent-Length: 1", http::status::expectation_failed);
+	check("Expect: 100-continue, other", http::status::expectation_failed);
+	check("Expect: 100-continue=invalid", http::status::expectation_failed);
+	check("Content-Length: 10001", http::status::payload_too_large);
+	check("Transfer-Encoding: gzip", http::status::bad_request);
+	check("Transfer-Encoding: chunked", http::status::payload_too_large, "2711\r\n");
+	check("Transfer-Encoding: chunked", http::status::bad_request, "xyz\r\n");
+
+	auto client = support::connect_client(fixture.port);
+	support::send_requests(*client, start + "Content-Length: 3\r\n\r\n");
+	ASSERT_EQ(support::read_response(*client).result(), http::status::continue_);
+	support::send_requests(*client, "a");
+	client->stream.socket().shutdown(support::tcp::socket::shutdown_send);
+	EXPECT_TRUE(support::next_response_is_eof(*client));
+	EXPECT_EQ(calls->load(), 0);
+}
+
+TYPED_TEST(HttpConnectionAndErrorIntegrationTest, ExpectContinueWaitsForEarlierFinalAndRespectsClose) {
+	support::server_fixture fixture(
+	    server::server_builder()
+	        .get<"/slow">([](request req) -> awaitable<response> {
+		        auto resp = co_await support::delayed_ok_response(50ms, [] { return "slow"; });
+		        resp.keep_alive(!req.query_param("close").has_value());
+		        co_return resp;
+	        })
+	        .template post<"/upload">([](const request &req) { return response::ok(req.body(), "text/plain"); }),
+	    TypeParam {});
+	for (bool close : {false, true}) {
+		auto client = support::connect_client(fixture.port);
+		support::send_requests(*client, support::make_get_request(close ? "/slow?close=1" : "/slow") +
+		                                    "POST /upload HTTP/1.1\r\nHost: localhost\r\nExpect: 100-continue\r\n"
+		                                    "Content-Length: 3\r\n\r\n");
+		ASSERT_EQ(support::read_response(*client).body(), "slow");
+		if (!close) {
+			ASSERT_EQ(support::read_response(*client).result(), http::status::continue_);
+			support::send_requests(*client, "abc" + support::make_get_request("/missing", "close"));
+			EXPECT_EQ(support::read_response(*client).body(), "abc");
+			EXPECT_EQ(support::read_response(*client).result(), http::status::not_found);
+		}
+		EXPECT_TRUE(support::next_response_is_eof(*client));
+	}
+}
+
 TYPED_TEST(HttpConnectionAndErrorIntegrationTest, ParserErrorsCloseWithoutDispatchOrInterception) {
 	auto events = std::make_shared<interceptor_event_log>();
 	support::server_fixture fixture(server::server_builder()

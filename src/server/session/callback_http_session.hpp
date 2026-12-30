@@ -1,11 +1,13 @@
 #pragma once
 
+#include <chrono>
 #include <map>
 #include <memory>
 #include <optional>
 #include <string_view>
 
 #include <boost/asio/ip/tcp.hpp>
+#include <boost/asio/steady_timer.hpp>
 #include <boost/beast/core.hpp>
 #include <boost/beast/http.hpp>
 
@@ -36,14 +38,17 @@ public:
 private:
 	void maybe_read();
 	void do_read();
+	void on_header(beast::error_code ec, std::size_t bytes_transferred);
+	void read_body();
 	void on_read(beast::error_code ec, std::size_t bytes_transferred);
+	void reject_request(pending_write error);
 	void fail_transport_start(std::string_view stage, beast::error_code ec);
 
 	static boost::asio::awaitable<http::response>
 	run_async_handler(std::shared_ptr<callback_http_session<Transport>> self, const http::async_handler &handler,
 	                  http::request req);
 
-	void on_handler_complete(std::size_t sequence, std::exception_ptr eptr, response response);
+	void on_handler_complete(std::size_t sequence, const std::exception_ptr &eptr, response response);
 	void maybe_write();
 	void do_write();
 	void on_write(std::size_t sequence, beast::error_code ec, std::size_t bytes_transferred);
@@ -68,12 +73,14 @@ private:
 	// The parser is stored in an optional container so we can
 	// construct it from scratch it at the beginning of each new message.
 	std::optional<beast::http::request_parser<beast::http::string_body>> parser_;
+	std::chrono::steady_clock::time_point read_deadline_;
+	std::unique_ptr<boost::asio::steady_timer> continue_timer_;
 	// Don't need std::atomic bc the session is guaranteed serialization by a strand created by the listener
 	std::size_t next_request_sequence_ {0}; // sequence number assigned to the next request accepted on this connection
 	std::size_t next_write_sequence_ {0};   // sequence number of the next response that must be written
 	std::size_t outstanding_requests_ {0};  // total requests in the pipeline not fully flushed to the client yet (this
 	                                        // is not just the writes in queue, it includes in flight request handlers)
-	bool read_in_progress_ {false};         // true while an async_read is currently active on this session
+	bool read_in_progress_ {false};         // includes waiting for the ordered 100 Continue write
 	bool write_in_progress_ {false};        // true while an async_write is currently active on this session
 	bool stop_reading_ {false};             // stop accepting new requests, but still drain already accepted ones
 	bool shutdown_started_ {false};         // session shutdown has begun; do not start more reads or writes

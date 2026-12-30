@@ -3,9 +3,9 @@
 #include <cassert>
 
 #include "callback_http_session.hpp"
-#include "policy/request_error.hpp"
+#include "policy/request_header.hpp"
 
-namespace beast = boost::beast;   // from <boost/beast.hpp>
+namespace beast = boost::beast; // from <boost/beast.hpp>
 
 namespace warp::server {
 
@@ -16,9 +16,8 @@ callback_http_session<Transport>::callback_http_session(boost::asio::ip::tcp::so
                                                         const interceptor_chain<request> &req_chain,
                                                         const interceptor_chain<response> &resp_chain,
                                                         log::logger logger)
-    : transport_(std::move(transport)),
-      stream_(transport_.make_stream(std::move(socket))), routes_(routes), req_interceptor_chain_(req_chain),
-      resp_interceptor_chain_(resp_chain), logger_(std::move(logger)) {
+    : transport_(std::move(transport)), stream_(transport_.make_stream(std::move(socket))), routes_(routes),
+      req_interceptor_chain_(req_chain), resp_interceptor_chain_(resp_chain), logger_(std::move(logger)) {
 }
 
 template <warp_session_transport Transport>
@@ -56,42 +55,81 @@ void callback_http_session<Transport>::do_read() {
 	// of the body in bytes to prevent abuse.
 	parser_->body_limit(10000);
 
-	// Set the timeout (asio::ssl::stream does not have expires_after, so we search for the underlying socket)
-	beast::get_lowest_layer(stream_).expires_after(std::chrono::seconds(30));
+	read_deadline_ = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+	beast::get_lowest_layer(stream_).expires_at(read_deadline_);
 	read_in_progress_ = true;
 
-	// Read a request using the parser-oriented interface
+	beast::http::async_read_header(
+	    stream_, buffer_, *parser_,
+	    beast::bind_front_handler(&callback_http_session::on_header, this->shared_from_this()));
+}
+
+template <warp_session_transport Transport>
+void callback_http_session<Transport>::on_header(beast::error_code ec, std::size_t) {
+	if (ec || shutdown_started_ || stop_reading_)
+		return on_read(ec, 0);
+
+	assert(parser_.has_value()); // do_read owns the parser through header, interim write and body.
+	auto &parser = *parser_;
+	const auto action = inspect_header(parser, buffer_, ec);
+	if (action == header_action::expectation_failed)
+		return reject_request(request_error_response(beast::http::status::expectation_failed, parser.get().version()));
+	if (action == header_action::finish_read)
+		return on_read(ec, 0);
+	if (action == header_action::send_continue) {
+		// Beast has no active read timer while an earlier response blocks the 100.
+		if (next_write_sequence_ != next_request_sequence_) {
+			continue_timer_ = std::make_unique<boost::asio::steady_timer>(stream_.get_executor(), read_deadline_);
+			continue_timer_->async_wait([self = this->shared_from_this()](beast::error_code error) {
+				if (error != boost::asio::error::operation_aborted)
+					self->abort_transport();
+			});
+		}
+		// Only the final response consumes the sequence and a pipeline slot.
+		pending_responses_.emplace(next_request_sequence_, continue_response());
+		return maybe_write();
+	}
+	read_body();
+}
+
+template <warp_session_transport Transport>
+void callback_http_session<Transport>::read_body() {
+	beast::get_lowest_layer(stream_).expires_at(read_deadline_);
+	assert(parser_.has_value());
 	beast::http::async_read(stream_, buffer_, *parser_,
-	                        beast::bind_front_handler(&callback_http_session::on_read,
-	                                                  this->shared_from_this()));
+	                        beast::bind_front_handler(&callback_http_session::on_read, this->shared_from_this()));
+}
+
+template <warp_session_transport Transport>
+void callback_http_session<Transport>::reject_request(pending_write error) {
+	read_in_progress_ = false;
+	stop_reading_ = true;
+	parser_.reset();
+	pending_responses_.emplace(next_request_sequence_++, std::move(error));
+	++outstanding_requests_;
+	maybe_write();
 }
 
 template <warp_session_transport Transport>
 void callback_http_session<Transport>::on_read(beast::error_code ec, std::size_t) {
 	read_in_progress_ = false;
-	assert(parser_.has_value()); // do_read owns the parser until this completion.
 	// An earlier handler may have committed a close while this read was in flight.
 	if (shutdown_started_ || stop_reading_) {
 		parser_.reset();
 		return;
 	}
 
-	if (!ec && invalid_transfer_encoding(*parser_))
-		ec = beast::http::error::bad_transfer_encoding;
-
+	assert(parser_.has_value());
+	auto &parser = *parser_;
 	if (ec) {
+		if (auto error = request_error_response(ec, parser.get().version()))
+			return reject_request(std::move(*error));
 		stop_reading_ = true;
-		const auto version = parser_->get().version();
 		parser_.reset(); // Release partial headers and body while earlier responses drain.
 		if (ec == beast::http::error::end_of_stream || ec == beast::http::error::partial_message ||
 		    Transport::should_treat_read_error_as_eof(ec)) {
 			if (outstanding_requests_ == 0)
 				graceful_shutdown();
-		} else if (auto error = request_error_response(ec, version)) {
-			// Reserve a write slot without creating an application request context.
-			pending_responses_.emplace(next_request_sequence_++, std::move(*error));
-			++outstanding_requests_;
-			maybe_write();
 		} else {
 			logger_.error("error in callback_http_session during on_read: {}", ec.message());
 			abort_transport();
@@ -99,7 +137,7 @@ void callback_http_session<Transport>::on_read(beast::error_code ec, std::size_t
 		return;
 	}
 
-	request request {parser_->release()};
+	request request {parser.release()};
 	const std::size_t sequence = next_request_sequence_++;
 	request_ctxs_.emplace(sequence, request_context {.sequence = sequence,
 	                                                 .version = request.version(),
@@ -163,8 +201,7 @@ void callback_http_session<Transport>::dispatch_async_handler(std::size_t sequen
                                                               http::request request) {
 	boost::asio::co_spawn(
 	    stream_.get_executor(), run_async_handler(this->shared_from_this(), handler, std::move(request)),
-	    beast::bind_front_handler(&callback_http_session::on_handler_complete,
-	                              this->shared_from_this(), sequence));
+	    beast::bind_front_handler(&callback_http_session::on_handler_complete, this->shared_from_this(), sequence));
 }
 
 template <warp_session_transport Transport>
@@ -178,7 +215,7 @@ callback_http_session<Transport>::run_async_handler(std::shared_ptr<callback_htt
 }
 
 template <warp_session_transport Transport>
-void callback_http_session<Transport>::on_handler_complete(std::size_t sequence, std::exception_ptr eptr,
+void callback_http_session<Transport>::on_handler_complete(std::size_t sequence, const std::exception_ptr &eptr,
                                                            response response) {
 	// shutdown could be initiated during the async request handler execution in
 	// which case we should dump this response because we already told the client we are not
@@ -248,11 +285,15 @@ void callback_http_session<Transport>::do_write() {
 	const auto it = pending_responses_.find(next_write_sequence_);
 	if (it != pending_responses_.end()) {
 		write_in_progress_ = true;
-		beast::get_lowest_layer(stream_).expires_after(std::chrono::seconds(30));
-		beast::http::async_write(
-		    stream_, it->second.response,
-		    beast::bind_front_handler(&callback_http_session::on_write, this->shared_from_this(),
-		                              next_write_sequence_));
+		if (it->second.interim) {
+			continue_timer_.reset();
+			beast::get_lowest_layer(stream_).expires_at(read_deadline_);
+		} else {
+			beast::get_lowest_layer(stream_).expires_after(std::chrono::seconds(30));
+		}
+		beast::http::async_write(stream_, it->second.response,
+		                         beast::bind_front_handler(&callback_http_session::on_write, this->shared_from_this(),
+		                                                   next_write_sequence_));
 	}
 	// else the next write sequence is not available to write out so we stop the write loop.
 	// the completion handler will start the write loop back up later
@@ -269,15 +310,13 @@ void callback_http_session<Transport>::on_write(std::size_t sequence, beast::err
 		return abort_transport();
 	}
 
-	auto it = pending_responses_.find(sequence);
-	bool close_after_write {true};
-	if (it != pending_responses_.end()) {
-		close_after_write = it->second.close_after_write;
-		pending_responses_.erase(sequence);
-	} else {
-		logger_.trace("error in callback_http_session during on_write{{pending_responses.find}}: {}",
-		              "could not find response in pending response map to erase");
-	}
+	const auto it = pending_responses_.find(sequence);
+	assert(it != pending_responses_.end()); // The active write owns this entry until completion.
+	const bool interim = it->second.interim;
+	const bool close_after_write = it->second.close_after_write;
+	pending_responses_.erase(it);
+	if (interim)
+		return read_body();
 
 	// increment write sequence so we look to write the next response out next time
 	++next_write_sequence_;
@@ -312,6 +351,7 @@ void callback_http_session<Transport>::graceful_shutdown() {
 		return;
 	}
 	shutdown_started_ = true;
+	continue_timer_.reset();
 	Transport::graceful_shutdown(*this);
 }
 
@@ -321,6 +361,7 @@ void callback_http_session<Transport>::abort_transport() {
 		return;
 	}
 	shutdown_started_ = true;
+	continue_timer_.reset();
 	Transport::abort(stream_);
 }
 

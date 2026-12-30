@@ -1,5 +1,5 @@
 #include "coroutine_http_session.hpp"
-#include "policy/request_error.hpp"
+#include "policy/request_header.hpp"
 
 #include <boost/asio/co_spawn.hpp>
 #include <boost/asio/detached.hpp>
@@ -12,9 +12,11 @@ namespace beast = boost::beast;
 namespace warp::server {
 
 template <warp_session_transport Transport>
-coroutine_http_session<Transport>::coroutine_http_session(
-    boost::asio::ip::tcp::socket &&socket, Transport transport, const route_runtime_t &routes,
-    const interceptor_chain<request> &req_chain, const interceptor_chain<response> &resp_chain, log::logger logger)
+coroutine_http_session<Transport>::coroutine_http_session(boost::asio::ip::tcp::socket &&socket, Transport transport,
+                                                          const route_runtime_t &routes,
+                                                          const interceptor_chain<request> &req_chain,
+                                                          const interceptor_chain<response> &resp_chain,
+                                                          log::logger logger)
     : transport_(std::move(transport)), stream_(transport_.make_stream(std::move(socket))), routes_(routes),
       req_interceptor_chain_(req_chain), resp_interceptor_chain_(resp_chain), logger_(std::move(logger)),
       read_signal_(stream_.get_executor()), write_signal_(stream_.get_executor()) {
@@ -35,7 +37,7 @@ template <warp_session_transport Transport>
 boost::asio::awaitable<void> coroutine_http_session<Transport>::read_loop() {
 	for (;;) {
 		while (!shutdown_started_ && !stop_reading_ && outstanding_requests_ >= pipeline_limit_)
-			co_await wait_for_read_ready();
+			co_await wait_for_read_ready(std::chrono::steady_clock::time_point::max());
 
 		if (shutdown_started_ || stop_reading_) {
 			if (stop_reading_ && outstanding_requests_ == 0)
@@ -43,32 +45,48 @@ boost::asio::awaitable<void> coroutine_http_session<Transport>::read_loop() {
 			co_return;
 		}
 
-		parser_.emplace();
-		parser_->body_limit(10000);
-		beast::get_lowest_layer(stream_).expires_after(std::chrono::seconds(30));
+		// The read coroutine owns the parser across both reads and any interim write.
+		beast::http::request_parser<beast::http::string_body> parser;
+		parser.body_limit(10000);
+		read_deadline_ = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+		beast::get_lowest_layer(stream_).expires_at(read_deadline_);
 
 		beast::error_code ec;
-		co_await beast::http::async_read(stream_, buffer_, *parser_,
-		                                 boost::asio::redirect_error(boost::asio::use_awaitable, ec));
+		co_await beast::http::async_read_header(stream_, buffer_, parser,
+		                                        boost::asio::redirect_error(boost::asio::use_awaitable, ec));
 
-		// An earlier handler may have committed a close while this read was in flight.
-		if (shutdown_started_ || stop_reading_) {
-			parser_.reset();
-			co_return;
+		auto action = header_action::finish_read;
+		if (!ec && !shutdown_started_ && !stop_reading_)
+			action = inspect_header(parser, buffer_, ec);
+		if (action == header_action::send_continue) {
+			pending_responses_.emplace(next_request_sequence_, continue_response());
+			notify_write_loop();
+			// Earlier final writes also wake the reader. Wait for our own interim write.
+			while (!shutdown_started_ && !stop_reading_ && pending_responses_.contains(next_request_sequence_))
+				co_await wait_for_read_ready(read_deadline_);
+			if (!shutdown_started_ && !stop_reading_)
+				action = header_action::read_body;
+		}
+		if (action == header_action::read_body) {
+			beast::get_lowest_layer(stream_).expires_at(read_deadline_);
+			co_await beast::http::async_read(stream_, buffer_, parser,
+			                                 boost::asio::redirect_error(boost::asio::use_awaitable, ec));
 		}
 
-		if (!ec && invalid_transfer_encoding(*parser_))
-			ec = beast::http::error::bad_transfer_encoding;
+		// An earlier handler may have committed a close while this read was in flight.
+		if (shutdown_started_ || stop_reading_)
+			co_return;
 
-		if (ec) {
+		if (ec || action == header_action::expectation_failed) {
 			stop_reading_ = true;
-			const auto version = parser_->get().version();
-			parser_.reset(); // Release partial headers and body while earlier responses drain.
+			const auto version = parser.get().version();
 			if (ec == beast::http::error::end_of_stream || ec == beast::http::error::partial_message ||
 			    Transport::should_treat_read_error_as_eof(ec)) {
 				if (outstanding_requests_ == 0)
 					graceful_shutdown();
-			} else if (auto error = request_error_response(ec, version)) {
+			} else if (auto error = action == header_action::expectation_failed
+			                            ? request_error_response(beast::http::status::expectation_failed, version)
+			                            : request_error_response(ec, version)) {
 				// Reserve a write slot without creating an application request context.
 				pending_responses_.emplace(next_request_sequence_++, std::move(*error));
 				++outstanding_requests_;
@@ -80,7 +98,7 @@ boost::asio::awaitable<void> coroutine_http_session<Transport>::read_loop() {
 			co_return;
 		}
 
-		http::request req {parser_->release()};
+		http::request req {parser.release()};
 		const auto sequence = next_request_sequence_++;
 		request_ctxs_.emplace(
 		    sequence,
@@ -120,7 +138,10 @@ boost::asio::awaitable<void> coroutine_http_session<Transport>::write_loop() {
 		if (shutdown_started_)
 			co_return;
 
-		beast::get_lowest_layer(stream_).expires_after(std::chrono::seconds(30));
+		if (it->second.interim)
+			beast::get_lowest_layer(stream_).expires_at(read_deadline_);
+		else
+			beast::get_lowest_layer(stream_).expires_after(std::chrono::seconds(30));
 		beast::error_code ec;
 		co_await beast::http::async_write(stream_, it->second.response,
 		                                  boost::asio::redirect_error(boost::asio::use_awaitable, ec));
@@ -130,8 +151,13 @@ boost::asio::awaitable<void> coroutine_http_session<Transport>::write_loop() {
 			co_return;
 		}
 
+		const bool interim = it->second.interim;
 		const bool close_after_write = it->second.close_after_write;
 		pending_responses_.erase(it);
+		if (interim) {
+			notify_read_loop();
+			continue;
+		}
 		finish_request(next_write_sequence_++);
 		if (close_after_write) {
 			graceful_shutdown();
@@ -148,10 +174,14 @@ boost::asio::awaitable<void> coroutine_http_session<Transport>::write_loop() {
 }
 
 template <warp_session_transport Transport>
-boost::asio::awaitable<void> coroutine_http_session<Transport>::wait_for_read_ready() {
-	read_signal_.expires_at(boost::asio::steady_timer::time_point::max());
+boost::asio::awaitable<void>
+coroutine_http_session<Transport>::wait_for_read_ready(std::chrono::steady_clock::time_point deadline) {
+	read_signal_.expires_at(deadline);
 	beast::error_code ec;
 	co_await read_signal_.async_wait(boost::asio::redirect_error(boost::asio::use_awaitable, ec));
+	// A normal wakeup cancels the timer. Expiry while waiting for 100 ends the read.
+	if (ec != boost::asio::error::operation_aborted)
+		abort_transport();
 }
 
 template <warp_session_transport Transport>
@@ -197,9 +227,9 @@ void coroutine_http_session<Transport>::dispatch_async_handler(std::size_t seque
 }
 
 template <warp_session_transport Transport>
-boost::asio::awaitable<void> coroutine_http_session<Transport>::run_async_handler(
-    std::shared_ptr<coroutine_http_session> self, std::size_t sequence, const http::async_handler &handler,
-    http::request req) {
+boost::asio::awaitable<void>
+coroutine_http_session<Transport>::run_async_handler(std::shared_ptr<coroutine_http_session> self, std::size_t sequence,
+                                                     const http::async_handler &handler, http::request req) {
 	response resp;
 	try {
 		if (auto intercepted = self->req_interceptor_chain_.run(req); intercepted.has_value()) {

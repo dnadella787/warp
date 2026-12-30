@@ -8,6 +8,11 @@ Read [docs/roadmap.md](docs/roadmap.md) before starting roadmap work. Check the 
 
 Step 12 keeps Boost.Beast internal. Step 16 extends Beast for HTTP/2. Do not add nghttp2 directly, transitively or through a wrapper.
 
+## GitHub Issues
+
+- For issue work, use the commit subject `Issue#<number>: <summary>`, for example `Issue#38: Read HTTP/1.1 headers first and support Expect: 100-continue`.
+- Close each GitHub issue as completed once its acceptance criteria are met and verification passes.
+
 ## Project Intent
 
 Performance and ease of use are equally critical. Aim for the expressive APIs of Java frameworks such as Micronaut and Spring while keeping CPU and memory consumption low. Generated request handlers are a model for this approach. Let users declare an endpoint once and generate the repetitive binding and validation code at build time.
