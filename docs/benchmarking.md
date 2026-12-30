@@ -1,96 +1,90 @@
 # Benchmarking
 
-Warp includes a Google Benchmark target for comparing callback and coroutine event-loop overhead under sustained concurrent load, with both plain HTTP and TLS `/ping` scenarios.
+The Google Benchmark executable drives a Warp server over loopback TCP. Use the
+`/ping` cases to compare handler costs over HTTP and TLS. All three return the
+same JSON. The sync handler returns inline, the immediate coroutine uses
+`co_return`, and the suspended coroutine awaits `asio::post` to force a scheduling
+turn without a timer or external service.
 
-## Benchmark Results
+## Session evaluation for [#47](https://github.com/dnadella787/warp/issues/47)
 
-Sample run captured on `2026-05-02` on a 2023 MacBook Pro (M3, 36 GB RAM, 12 CPU cores).
+The baseline used both session implementations in one Release build on a 12-core
+Apple Silicon Mac running macOS 15.5, with Clang 22.1.2, C++20, `-O3 -DNDEBUG`,
+Boost 1.90 and OpenSSL 3.6.2. Both paths shared the same 9,798,016-byte
+`libwarp_http.dylib` and 2,032,352-byte benchmark executable. File sizes include
+symbols. These are shared build costs, so there is no separate per-mode file size.
 
-Run with:
+Four server workers and eight client threads ran in the same process. Each client
+kept one request in flight on a persistent connection. Each case ran in a fresh
+process with three repetitions, each with 500 ms of warmup and 2 s of measurement.
+To reproduce the baseline, use the evaluation commit and run the following in Bash.
+
 ```bash
-./build/benchmarks/warp_http_event_loop_benchmark \
-  --warp-benchmark-concurrency=500 \
-  --warp-benchmark-client-threads=8 \
-  --warp-benchmark-warmup=15s \
-  --warp-benchmark-duration=60s \
-  --benchmark_repetitions=3 \
-  --benchmark_report_aggregates_only=true \
-  --benchmark_counters_tabular=true
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -Dwarp_BUILD_DB=ON \
+  -Dwarp_BUILD_BENCHMARKS=ON -Dwarp_BUILD_TESTS=ON -Dwarp_BUILD_EXAMPLES=ON
+cmake --build build -j4
+exe=./build/benchmarks/warp_http_event_loop_benchmark
+wc -c build/libwarp_http.dylib "$exe"
+for n in 8 128; do
+  for tls in off on; do
+    for h in sync immediate suspended; do
+      for prefix in BM_CallbackEventLoop_ BM_CoroutineEventLoop_; do
+        "$exe" --warp-benchmark-concurrency="$n" --warp-benchmark-client-threads=8 \
+          --warp-benchmark-warmup=500ms --warp-benchmark-duration=2s --benchmark_repetitions=3 \
+          --benchmark_filter="${prefix}RoundTrip/handler:$h/concurrency:$n/tls:$tls/"
+      done
+    done
+  done
+done
 ```
 
-Google Benchmark on this macOS setup still emits:
+Values are medians of three runs, with min–max throughput and the largest
+sampled resident set across runs. Latencies are end to end. CPU, allocations
+and memory include the client, server and latency samples. The benchmark counts
+ordinary C++ `operator new` calls in the measurement window using a relaxed
+atomic counter. It misses direct C allocations, aligned allocations and reuse
+of cached coroutine frames. The counter adds some contention to both paths.
+Short runs on a shared machine make small differences hard to interpret.
 
-```text
-Unable to determine clock rate from sysctl: hw.cpufrequency: No such file or directory
-This does not affect benchmark measurements, only the metadata output.
-***WARNING*** Failed to set thread affinity. Estimated CPU frequency may be incorrect.
-```
+| Clients | Wire | Handler | Session | kreq/s (range) | p50 µs | p99 µs | CPU µs/req | new/req | Peak MiB |
+|---:|---|---|---|---:|---:|---:|---:|---:|---:|
+| 8 | HTTP | sync | Callback | 146.7 (119.9–147.6) | 51 | 107 | 37.3 | 13.00 | 28.5 |
+| 8 | HTTP | sync | Coroutine | 142.2 (140.0–143.1) | 53 | 106 | 36.3 | 13.00 | 29.2 |
+| 8 | HTTP | immediate | Callback | 139.6 (138.8–140.1) | 54 | 106 | 37.4 | 13.00 | 28.9 |
+| 8 | HTTP | immediate | Coroutine | 127.3 (99.7–129.1) | 58 | 136 | 38.6 | 13.00 | 27.4 |
+| 8 | HTTP | suspended | Callback | 114.8 (100.4–137.3) | 61 | 182 | 42.4 | 13.00 | 27.5 |
+| 8 | HTTP | suspended | Coroutine | 115.5 (106.8–120.7) | 64 | 148 | 40.8 | 13.00 | 27.5 |
+| 8 | TLS | sync | Callback | 95.2 (95.2–135.4) | 75 | 183 | 52.0 | 13.00 | 34.4 |
+| 8 | TLS | sync | Coroutine | 121.7 (96.6–130.2) | 60 | 157 | 42.4 | 13.00 | 33.0 |
+| 8 | TLS | immediate | Callback | 114.6 (107.8–126.1) | 66 | 146 | 45.4 | 13.00 | 31.6 |
+| 8 | TLS | immediate | Coroutine | 123.6 (123.3–124.1) | 62 | 116 | 41.5 | 13.00 | 33.5 |
+| 8 | TLS | suspended | Callback | 129.6 (129.5–129.8) | 58 | 114 | 41.3 | 13.00 | 32.5 |
+| 8 | TLS | suspended | Coroutine | 120.1 (120.0–121.7) | 63 | 119 | 41.6 | 13.00 | 32.7 |
+| 128 | HTTP | sync | Callback | 193.4 (190.3–194.3) | 652 | 886 | 36.6 | 13.00 | 38.7 |
+| 128 | HTTP | sync | Coroutine | 180.4 (152.7–181.3) | 706 | 888 | 36.3 | 13.00 | 37.3 |
+| 128 | HTTP | immediate | Callback | 166.9 (164.1–172.2) | 763 | 923 | 34.8 | 13.00 | 36.9 |
+| 128 | HTTP | immediate | Coroutine | 163.1 (161.6–169.7) | 782 | 1020 | 36.1 | 13.00 | 38.9 |
+| 128 | HTTP | suspended | Callback | 171.4 (163.4–172.0) | 743 | 908 | 35.1 | 13.00 | 37.2 |
+| 128 | HTTP | suspended | Coroutine | 159.7 (158.8–168.7) | 798 | 1020 | 35.3 | 13.00 | 37.4 |
+| 128 | TLS | sync | Callback | 180.1 (177.3–180.6) | 699 | 973 | 39.5 | 13.00 | 81.3 |
+| 128 | TLS | sync | Coroutine | 168.9 (160.8–169.3) | 753 | 951 | 38.3 | 13.00 | 79.3 |
+| 128 | TLS | immediate | Callback | 163.1 (160.0–164.9) | 778 | 996 | 38.4 | 13.00 | 74.1 |
+| 128 | TLS | immediate | Coroutine | 156.5 (146.2–161.3) | 813 | 1073 | 39.6 | 13.00 | 77.0 |
+| 128 | TLS | suspended | Callback | 156.2 (155.2–157.3) | 811 | 1005 | 38.7 | 13.00 | 80.2 |
+| 128 | TLS | suspended | Coroutine | 158.6 (151.4–159.2) | 801 | 1047 | 39.0 | 13.00 | 79.0 |
 
-These warnings affect benchmark metadata, not the measured wall-clock results.
+All 72 repetitions held target concurrency with zero measured failures.
+Both paths passed the HTTP and PostgreSQL suites, including header-first parsing,
+100 Continue, malformed requests, ordered pipelining, TLS and worker-initiated stop.
+Source review confirmed both paths apply a 30-second request deadline across
+header, interim response and body, and a 10,000-byte body limit.
 
-### Round-trip throughput
-
-| Event Loop | TLS | Mean RPS   | Median RPS | Mean p99 latency |
-|------------|-----|------------|------------|------------------|
-| Callback   | Off | 196.920k/s | 196.864k/s | 2.981 ms         |
-| Callback   | On  | 174.317k/s | 172.878k/s | 3.845 ms         |
-| Coroutine  | Off | 163.552k/s | 162.560k/s | 3.543 ms         |
-| Coroutine  | On  | 166.061k/s | 166.988k/s | 3.746 ms         |
-
-### DB-backed throughput
-
-| Event Loop | Mean RPS   | Median RPS | Mean p99 latency |
-|------------|------------|------------|------------------|
-| Callback   | 5.32462k/s | 5.31945k/s | 100.254 ms       |
-| Coroutine  | 5.33959k/s | 5.32850k/s | 98.479 ms        |
-
-All six `manual_time_mean` rows held `steady_concurrency_pct=100` with zero connect, read, write, or HTTP status errors during the measured window.
-
-### Example output excerpt
-
-```text
-Unable to determine clock rate from sysctl: hw.cpufrequency: No such file or directory
-This does not affect benchmark measurements, only the metadata output.
-***WARNING*** Failed to set thread affinity. Estimated CPU frequency may be incorrect.
-2026-05-02T23:44:12-05:00
-Running ./build/benchmarks/warp_http_event_loop_benchmark
-Run on (12 X 24 MHz CPU s)
-CPU Caches:
-  L1 Data 64 KiB
-  L1 Instruction 128 KiB
-  L2 Unified 4096 KiB (x12)
-Load Average: 1.96, 3.92, 5.45
-warp_benchmark_client_threads: 8
-warp_benchmark_concurrency_levels: 500
-warp_benchmark_connect_timeout: 5s
-warp_benchmark_duration: 60s
-warp_benchmark_request_timeout: 5s
-warp_benchmark_warmup: 15s
---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-Benchmark                                                                                   Time             CPU   Iterations bytes_per_second completed_responses connect_errors connected_max connected_min error_rate_pct failed_requests items_per_second latency_max_us latency_p50_us latency_p90_us latency_p99_us latency_samples_kept latency_samples_observed proc_cpu_pct proc_cpu_us_per_req read_errors response_status_errors rss_peak_mib steady_concurrency_pct successful_requests target_concurrency throughput_req_per_s write_errors
---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-BM_CallbackEventLoop_RoundTrip/concurrency:500/tls:off/iterations:1/manual_time_mean         60003 ms          344 ms            3      11.8307Mi/s            11.8152M              0           500           500              0               0        196.91k/s       8.20533k         2.569k       2.72767k       2.98067k             11.8152M                 11.8152M      670.459             34.0499           0                      0      205.219                    100            11.8152M                500              196.92k            0 concurrency_levels=500, client_threads=8, warmup=15s, duration=60s, connect_timeout=5s, request_timeout=5s
-BM_CallbackEventLoop_RoundTrip/concurrency:500/tls:on/iterations:1/manual_time_mean          60000 ms          334 ms            3      10.4732Mi/s             10.459M              0           500           500              0               0       174.317k/s       53.6683k       2.86167k       3.11167k       3.84467k              10.459M                  10.459M      684.226             39.2553           0                      0      408.125                    100             10.459M                500             174.317k            0 concurrency_levels=500, client_threads=8, warmup=15s, duration=60s, connect_timeout=5s, request_timeout=5s
-BM_CoroutineEventLoop_RoundTrip/concurrency:500/tls:off/iterations:1/manual_time_mean        60001 ms          296 ms            3      9.82623Mi/s            9.81312M              0           500           500              0               0       163.548k/s         8.804k       3.06567k       3.24767k         3.543k             9.81312M                 9.81312M      658.631             40.2688           0                      0      409.109                    100            9.81312M                500             163.552k            0 concurrency_levels=500, client_threads=8, warmup=15s, duration=60s, connect_timeout=5s, request_timeout=5s
-BM_CoroutineEventLoop_RoundTrip/concurrency:500/tls:on/iterations:1/manual_time_mean         60000 ms          312 ms            3      9.97713Mi/s            9.96366M              0           500           500              0               0        166.06k/s        24.736k       2.99367k       3.24367k         3.746k             9.96366M                 9.96366M      649.459             39.1278           0                      0      463.318                    100            9.96366M                500             166.061k            0 concurrency_levels=500, client_threads=8, warmup=15s, duration=60s, connect_timeout=5s, request_timeout=5s
-BM_CallbackEventLoop_DbRoundTrip/concurrency:500/iterations:1/manual_time_mean               60000 ms         55.2 ms            3      395.186Ki/s            319.477k              0           500           500              0               0       5.32462k/s       105.888k        94.274k       95.6657k       100.254k             319.477k                 319.477k      50.0927              94.077           0                      0      429.052                    100            319.477k                500             5.32462k            0 concurrency_levels=500, client_threads=8, warmup=15s, duration=60s, connect_timeout=5s, request_timeout=5s
-BM_CoroutineEventLoop_DbRoundTrip/concurrency:500/iterations:1/manual_time_mean              60000 ms         54.6 ms            3      396.298Ki/s            320.375k              0           500           500              0               0       5.33959k/s       105.285k         93.97k       95.0147k        98.479k             320.375k                 320.375k      52.5771             98.4678           0                      0       431.74                    100            320.375k                500             5.33959k            0 concurrency_levels=500, client_threads=8, warmup=15s, duration=60s, connect_timeout=5s, request_timeout=5s
-
-```
-
-You may notice errors like:
-```text
-ERROR OCCURRED: 'timed out before benchmark clients reached target concurrency (connected=294/500, connect_attempts=18147, connect_failures=0)'
-```
-in the synchronous DB benchmark variant. This happens because the blocking query runs on the main I/O threads, which drags down throughput and can prevent the client from reaching target concurrency.
-
-Increasing the client-side connect timeout (`--warp-benchmark-connect-timeout=10s`) can keep the run from failing early, but the result is still instructive: once load grows, async DB queries preserve concurrency better than forcing clients to wait longer for blocked event-loop threads.
-
-The benchmark binary contains:
-
-- a minimal in-memory `GET /ping` round trip over plain HTTP (`/tls:off`)
-- the same `GET /ping` round trip with TLS enabled (`/tls:on`)
-- when `warp_BUILD_DB=ON`, a PostgreSQL-backed `GET /db/exchanges/nyse` round trip that queries `exchanges` for `exchange_code = 'NYSE'`
+**Decision.** Keep the coroutine session and both handler APIs. With 128
+plain HTTP clients, callback sessions served about 193k synchronous requests
+per second versus 180k for coroutine sessions. Results at eight clients varied
+more. A posted continuation measures scheduling overhead alone. Database I/O
+can dominate that cost and needs its own workload. Maintaining a single parser,
+pipeline and shutdown path is worth the measured tradeoff for Warp.
 
 ## Generated handler comparison
 
@@ -183,11 +177,11 @@ The same settings can also be supplied through environment variables:
 - `WARP_BENCH_CONNECT_TIMEOUT`
 - `WARP_BENCH_REQUEST_TIMEOUT`
 
-If you configure with `warp_BUILD_DB=OFF`, the benchmark target still builds, but only the non-DB `/ping` scenario is compiled into the binary.
+If you configure with `warp_BUILD_DB=OFF`, the benchmark target still builds, but only the `/ping` scenarios are compiled into the binary.
 
 ## PostgreSQL Benchmark Setup
 
-The DB-backed benchmark uses the same environment variables as the example server and integration tests:
+The optional `GET /db/exchanges/nyse` benchmark queries the seeded NYSE row. Enable `WARP_BENCHMARK_SYNC_DB` to also measure blocking calls. These can stall HTTP workers long enough to delay client connections. The DB benchmark uses the same environment variables as the example server and integration tests:
 
 ```bash
 export WARP_DB_HOST=127.0.0.1
@@ -207,7 +201,7 @@ For a local Dockerized PostgreSQL instance plus seeded `exchanges` data, use [po
 
 ## Methodology
 
-The benchmark keeps the original intent of comparing Warp event-loop overhead with a real TCP client and a real in-process Warp server on `127.0.0.1`, but it now drives the server with a high-concurrency constant-concurrency load instead of one serialized client connection.
+The load generator maintains constant concurrency against an in-process server on `127.0.0.1`.
 
 Each virtual client:
 
@@ -222,7 +216,7 @@ Each benchmark registration runs one warm-up phase plus one measured phase. Use 
 
 ## Metrics
 
-Each run reports:
+Each run reports the following metrics.
 
 - `throughput_req_per_s`
   - Completed requests per second across the measured interval.
@@ -238,7 +232,7 @@ Each run reports:
   - Failure breakdown.
 - `connected_min`, `connected_max`, `steady_concurrency_pct`
   - Whether the benchmark actually held the requested concurrency during the measured window.
-- `proc_cpu_us_per_req`, `proc_cpu_pct`, `rss_peak_mib`
+- `proc_cpu_us_per_req`, `proc_cpu_pct`, `proc_new_calls_per_req`, `rss_peak_mib`
   - Benchmark-process resource usage, including both the client load generator and the in-process Warp server.
 
 Latency percentiles are computed from the exact measured latencies for each run. That maximizes accuracy, at the cost of keeping one latency sample per completed measured request in memory until the run finishes.

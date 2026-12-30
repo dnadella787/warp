@@ -3,6 +3,9 @@
 #include "warp/server/server_builder.hpp"
 #include "warp/warp.hpp"
 
+#include <boost/asio/post.hpp>
+#include <boost/asio/use_awaitable.hpp>
+
 #include <string>
 
 namespace warp::benchmarks {
@@ -34,26 +37,24 @@ const char *transport_benchmark_suffix(benchmark_transport transport) {
 	return "/tls:unknown";
 }
 
-template <event_loop_mode Mode>
-void register_round_trip_case(std::size_t concurrency, benchmark_transport transport) {
-	const auto options = load_test_options_for_concurrency(concurrency);
-	auto case_options = options;
-	case_options.transport = transport;
-	const auto name = std::string(mode_benchmark_name(Mode)) + "/concurrency:" + std::to_string(concurrency) +
-	                  transport_benchmark_suffix(transport);
+template <event_loop_mode Mode, typename Handler>
+void register_round_trip_case(std::size_t concurrency, benchmark_transport transport, const char *kind,
+                              Handler handler) {
+	auto options = load_test_options_for_concurrency(concurrency);
+	options.transport = transport;
+	const auto name = std::string(mode_benchmark_name(Mode)) + "/handler:" + kind +
+	                  "/concurrency:" + std::to_string(concurrency) + transport_benchmark_suffix(transport);
 	benchmark::RegisterBenchmark(name,
-	                             [case_options, transport](benchmark::State &state) {
+	                             [options, handler](benchmark::State &state) {
 		                             try {
-			                             auto builder =
-			                                 server::server_builder().get<"/ping">([](const request &) -> response {
-				                                 return response::ok(R"({"ok":true})");
-			                                 });
-			                             if (transport == benchmark_transport::tls) {
+			                             server::server_builder builder;
+			                             builder.get<"/ping">(handler);
+			                             if (options.transport == benchmark_transport::tls) {
 				                             builder.ssl_config(make_benchmark_tls_server_ssl_config());
 			                             }
 			                             server_fixture server(std::move(builder), event_loop_mode_tag<Mode> {});
-			                             state.SetLabel(format_load_test_configuration(case_options.client_threads));
-			                             run_load_test_benchmark(state, server.port, request_payload, case_options);
+			                             state.SetLabel(format_load_test_configuration(options.client_threads));
+			                             run_load_test_benchmark(state, server.port, request_payload, options);
 		                             } catch (const std::exception &exception) {
 			                             state.SkipWithError(exception.what());
 		                             }
@@ -63,14 +64,26 @@ void register_round_trip_case(std::size_t concurrency, benchmark_transport trans
 	    ->Unit(benchmark::kMillisecond);
 }
 
+template <event_loop_mode Mode>
+void register_handlers(std::size_t concurrency, benchmark_transport transport) {
+	register_round_trip_case<Mode>(concurrency, transport, "sync",
+	                               [](const request &) { return response::ok(R"({"ok":true})"); });
+	register_round_trip_case<Mode>(concurrency, transport, "immediate",
+	                               [](request) -> awaitable<response> { co_return response::ok(R"({"ok":true})"); });
+	register_round_trip_case<Mode>(concurrency, transport, "suspended", [](request) -> awaitable<response> {
+		co_await asio::post(asio::use_awaitable);
+		co_return response::ok(R"({"ok":true})");
+	});
+}
+
 } // namespace
 
 void register_round_trip_benchmarks() {
 	for (const auto concurrency : benchmark_concurrency_levels()) {
-		register_round_trip_case<event_loop_mode::callbacks>(concurrency, benchmark_transport::plain_http);
-		register_round_trip_case<event_loop_mode::callbacks>(concurrency, benchmark_transport::tls);
-		register_round_trip_case<event_loop_mode::coroutines>(concurrency, benchmark_transport::plain_http);
-		register_round_trip_case<event_loop_mode::coroutines>(concurrency, benchmark_transport::tls);
+		for (const auto transport : {benchmark_transport::plain_http, benchmark_transport::tls}) {
+			register_handlers<event_loop_mode::callbacks>(concurrency, transport);
+			register_handlers<event_loop_mode::coroutines>(concurrency, transport);
+		}
 	}
 }
 

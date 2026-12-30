@@ -9,6 +9,8 @@
 
 namespace warp::server {
 
+namespace beast = boost::beast;
+
 enum class header_action : std::uint8_t {
 	finish_read,
 	read_body,
@@ -16,9 +18,9 @@ enum class header_action : std::uint8_t {
 	expectation_failed
 };
 
-inline header_action inspect_header(boost::beast::http::request_parser<boost::beast::http::string_body> &parser,
-                                    boost::beast::flat_buffer &buffer, boost::beast::error_code &ec) {
-	namespace http = boost::beast::http;
+inline header_action inspect_header(beast::http::request_parser<beast::http::string_body> &parser,
+                                    beast::flat_buffer &buffer, beast::error_code &ec) {
+	namespace http = beast::http;
 	// Beast can finish a request with a non-final or missing chunked coding as if it had no body.
 	// RFC 9112 §6.3 requires rejecting it before trailing bytes can become the next request.
 	const auto &req = parser.get();
@@ -33,7 +35,7 @@ inline header_action inspect_header(boost::beast::http::request_parser<boost::be
 		const http::opt_token_list values {field->value()};
 		auto token = values.begin();
 		for (; token != values.end(); ++token) {
-			if (!boost::beast::iequals(*token, "100-continue"))
+			if (!beast::iequals(*token, "100-continue"))
 				return header_action::expectation_failed;
 			expect_continue = true;
 		}
@@ -57,7 +59,7 @@ inline header_action inspect_header(boost::beast::http::request_parser<boost::be
 }
 
 inline pending_write continue_response() {
-	return pending_write {.response = response {boost::beast::http::status::continue_, 11}, .interim = true};
+	return pending_write {.response = response {beast::http::status::continue_, 11}, .interim = true};
 }
 
 } // namespace warp::server

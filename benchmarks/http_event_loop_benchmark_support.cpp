@@ -24,10 +24,12 @@
 #include <chrono>
 #include <cmath>
 #include <condition_variable>
+#include <cstdlib>
 #include <fstream>
 #include <iterator>
 #include <limits>
 #include <mutex>
+#include <new>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -39,6 +41,27 @@
 #if defined(__linux__)
 #include <unistd.h>
 #endif
+
+// Count ordinary C++ allocations across both ends of the benchmark, including worker threads.
+namespace {
+std::atomic<std::uint64_t> allocation_count {0};
+}
+
+void *operator new(std::size_t size) {
+	if (auto *ptr = std::malloc(size == 0 ? 1 : size)) {
+		allocation_count.fetch_add(1, std::memory_order_relaxed);
+		return ptr;
+	}
+	throw std::bad_alloc {};
+}
+
+void operator delete(void *ptr) noexcept {
+	std::free(ptr);
+}
+
+void operator delete(void *ptr, std::size_t) noexcept {
+	std::free(ptr);
+}
 
 namespace warp::benchmarks {
 
@@ -744,6 +767,7 @@ struct shard_runtime {
 
 struct load_test_run_result {
 	load_test_metrics metrics;
+	std::uint64_t allocations {0};
 	std::uint64_t bytes_processed {0};
 	std::size_t min_connected {0};
 	std::size_t max_connected {0};
@@ -853,6 +877,7 @@ load_test_run_result execute_load_test(std::uint16_t port, std::string_view requ
 
 		process_resource_tracker resources;
 		resources.start();
+		const auto allocations_start = allocation_count.load(std::memory_order_relaxed);
 		controller->start_measurement(steady_now_ns());
 
 		for (;;) {
@@ -872,6 +897,7 @@ load_test_run_result execute_load_test(std::uint16_t port, std::string_view requ
 			}
 		}
 
+		result.allocations = allocation_count.load(std::memory_order_relaxed) - allocations_start;
 		resources.stop();
 		controller->request_stop();
 		controller->wait_for_all_sessions();
@@ -1299,6 +1325,7 @@ void run_load_test_benchmark(benchmark::State &state, std::uint16_t port, std::s
 	double p90_sum = 0.0;
 	double p99_sum = 0.0;
 	double latency_max_sum = 0.0;
+	std::uint64_t total_allocations = 0;
 	double total_cpu_seconds = 0.0;
 	double total_wall_seconds = 0.0;
 	std::optional<double> peak_rss_mib;
@@ -1311,6 +1338,7 @@ void run_load_test_benchmark(benchmark::State &state, std::uint16_t port, std::s
 			state.SetIterationTime(run.wall_seconds);
 
 			total_processed += run_processed;
+			total_allocations += run.allocations;
 			total_bytes += run.bytes_processed;
 			total_success += run.metrics.successful_requests;
 			total_failed += run.metrics.failed_requests;
@@ -1378,6 +1406,10 @@ void run_load_test_benchmark(benchmark::State &state, std::uint16_t port, std::s
 	state.counters["latency_samples_kept"] =
 	    benchmark::Counter(static_cast<double>(total_samples_kept), benchmark::Counter::kAvgIterations);
 
+	if (total_processed > 0) {
+		state.counters["proc_new_calls_per_req"] =
+		    static_cast<double>(total_allocations) / static_cast<double>(total_processed);
+	}
 	if (total_processed > 0 && total_cpu_seconds > 0.0) {
 		state.counters["proc_cpu_us_per_req"] =
 		    (total_cpu_seconds * 1'000'000.0) / static_cast<double>(total_processed);
