@@ -610,11 +610,6 @@ concept request_validator = requires(const typename Validator::request_type &val
 	{ Validator::validate(value) } -> std::same_as<std::optional<binding_error>>;
 };
 
-// a type that takes in both the request contract, which is used to bind
-// the beast request into the actual typed request object and a request
-// validator which runs after the passing logic to validate based on things
-// like min or max. If either fails, we returned 400. This logic gets called
-// in bind_generated_endpoint when it calls request_contract::parse
 template <request_contract BaseContract, request_validator Validator>
     requires std::same_as<typename BaseContract::request_type, typename Validator::request_type>
 struct validated_request_contract {

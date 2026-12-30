@@ -2,9 +2,14 @@
 
 #include <gtest/gtest.h>
 
+#include <boost/asio/co_spawn.hpp>
+#include <boost/asio/io_context.hpp>
+#include <boost/asio/post.hpp>
+#include <boost/asio/use_awaitable.hpp>
+#include <boost/asio/use_future.hpp>
+
 #include <memory>
 
-#include "warp/codegen/http_adapter.hpp"
 #include "warp/server/server_builder.hpp"
 
 namespace {
@@ -47,10 +52,6 @@ struct service {
 	result create(payload) const noexcept {
 		return {};
 	}
-
-	warp::codegen::endpoint_response<int> legacy(payload req) {
-		return {status::created, *req.value};
-	}
 };
 
 TEST(EndpointTest, ParsesAndValidatesMoveOnlyRequestOnce) {
@@ -64,6 +65,22 @@ TEST(EndpointTest, ParsesAndValidatesMoveOnlyRequestOnce) {
 	EXPECT_EQ(resp.result(), status::no_content);
 	EXPECT_EQ(resp.version(), 10u);
 	EXPECT_FALSE(resp.keep_alive());
+	EXPECT_EQ(input::parses, 1);
+	EXPECT_EQ(validator::validations, 1);
+}
+
+TEST(EndpointTest, KeepsMoveOnlyRequestAliveAcrossSuspension) {
+	input::parses = validator::validations = 0;
+	auto handler = endpoint::bind([](const payload &req) -> warp::awaitable<http::handler_result<result>> {
+		co_await boost::asio::post(boost::asio::use_awaitable);
+		EXPECT_EQ(*req.value, 42);
+		co_return result {};
+	});
+	boost::asio::io_context context;
+	auto response = boost::asio::co_spawn(context, handler(warp::request(warp::method::post, "/items", 11)),
+	                                      boost::asio::use_future);
+	context.run();
+	EXPECT_EQ(response.get().result(), status::no_content);
 	EXPECT_EQ(input::parses, 1);
 	EXPECT_EQ(validator::validations, 1);
 }
@@ -102,12 +119,16 @@ TEST(EndpointTest, RejectsNullMemberBeforeRegistration) {
 	EXPECT_THROW(builder.route<endpoint>(std::make_shared<service>(), member), std::invalid_argument);
 }
 
-TEST(EndpointTest, LegacyBindingSerializesDynamicStatusAndBody) {
-	auto handler = warp::codegen::bind_endpoint<input, warp::codegen::endpoint_response<int>>(
-	    std::make_shared<service>(), &service::legacy);
-	const auto resp = handler(warp::request(warp::method::post, "/items", 11));
-	EXPECT_EQ(resp.result(), status::created);
-	EXPECT_EQ(resp.body(), "42");
+TEST(EndpointTest, RetainsServiceUntilRoutesAreDestroyed) {
+	std::weak_ptr<service> observed;
+	{
+		warp::server::server_builder builder;
+		auto owner = std::make_shared<service>();
+		observed = owner;
+		builder.route<endpoint>(std::move(owner), &service::create);
+		EXPECT_FALSE(observed.expired());
+	}
+	EXPECT_TRUE(observed.expired());
 }
 
 } // namespace

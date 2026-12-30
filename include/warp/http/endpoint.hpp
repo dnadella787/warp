@@ -23,52 +23,17 @@ inline response binding_failure(const request &req, const binding_error &error) 
 	return normalize_handler_response(to_error_response(error, req.version()), req.version(), req.keep_alive());
 }
 
-template <typename Response, auto Serialize, typename Result>
+template <typename Output, typename Result>
 response finish_endpoint(const request &req, Result &&result) {
-	if constexpr (std::same_as<Result, handler_result<Response>>) {
+	if constexpr (std::same_as<Result, handler_result<typename Output::response_type>>) {
 		if (result.has_raw_response()) {
 			return normalize_handler_response(std::move(result).raw_response(), req.version(), req.keep_alive());
 		}
-		return finish_endpoint<Response, Serialize>(req, std::move(result).typed_response());
+		return finish_endpoint<Output>(req, std::move(result).typed_response());
 	} else {
-		return normalize_handler_response(Serialize(std::move(result), req.version()), req.version(), req.keep_alive());
+		return normalize_handler_response(serialize_contract_response<Output>(std::move(result), req.version()),
+		                                  req.version(), req.keep_alive());
 	}
-}
-
-// The serializer is a compile-time argument so legacy dynamic-status responses
-// and fixed contracts share the same two invocation boundaries.
-template <request_contract Input, typename Response, auto Serialize, typename Handler>
-    requires endpoint_invocable<Handler, Response, typename Input::request_type>
-auto bind_handler(Handler &&handler) {
-	using result = std::invoke_result_t<std::decay_t<Handler> &, typename Input::request_type>;
-	if constexpr (sync_endpoint_result<result, Response>) {
-		return [fn = std::forward<Handler>(handler)](const request &req) mutable -> response {
-			auto parsed = Input::parse(req);
-			if (!parsed.has_value()) {
-				return binding_failure(req, parsed.error());
-			}
-			return finish_endpoint<Response, Serialize>(req, std::invoke(fn, std::move(parsed).value()));
-		};
-	} else {
-		return [fn = std::forward<Handler>(handler)](request req) mutable -> awaitable<response> {
-			// Keep both the raw request and the parsed object alive for handlers
-			// that borrow fields across suspension.
-			auto parsed = Input::parse(req);
-			if (!parsed.has_value()) {
-				co_return binding_failure(req, parsed.error());
-			}
-			auto value = co_await std::invoke(fn, std::move(parsed).value());
-			co_return finish_endpoint<Response, Serialize>(req, std::move(value));
-		};
-	}
-}
-
-template <request_contract Input, typename Output, typename Handler>
-    requires endpoint_invocable<Handler, typename Output::response_type, typename Input::request_type>
-auto bind_contract(Handler &&handler) {
-	using response_type = typename Output::response_type;
-	return bind_handler<Input, response_type, serialize_contract_response<Output, response_type>>(
-	    std::forward<Handler>(handler));
 }
 
 } // namespace detail
@@ -84,7 +49,27 @@ struct endpoint {
 	template <typename Handler>
 	    requires detail::endpoint_invocable<Handler, response_type, request_type>
 	static auto bind(Handler &&handler) {
-		return detail::bind_contract<Input, Output>(std::forward<Handler>(handler));
+		using result = std::invoke_result_t<std::decay_t<Handler> &, request_type>;
+		if constexpr (detail::sync_endpoint_result<result, response_type>) {
+			return [fn = std::forward<Handler>(handler)](const request &req) mutable -> response {
+				auto parsed = Input::parse(req);
+				if (!parsed.has_value()) {
+					return detail::binding_failure(req, parsed.error());
+				}
+				return detail::finish_endpoint<Output>(req, std::invoke(fn, std::move(parsed).value()));
+			};
+		} else {
+			return [fn = std::forward<Handler>(handler)](request req) mutable -> awaitable<response> {
+				// Keep both the raw request and the parsed object alive for handlers
+				// that borrow fields across suspension.
+				auto parsed = Input::parse(req);
+				if (!parsed.has_value()) {
+					co_return detail::binding_failure(req, parsed.error());
+				}
+				auto value = co_await std::invoke(fn, std::move(parsed).value());
+				co_return detail::finish_endpoint<Output>(req, std::move(value));
+			};
+		}
 	}
 };
 

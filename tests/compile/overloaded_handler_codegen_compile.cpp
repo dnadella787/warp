@@ -83,12 +83,12 @@ private:
 
 class sync_only_codegen_service {
 public:
-	generated::users_health_response health(generated::users_health_request request) noexcept {
+	generated::users_health_response health(generated::users_health_request &&request) & noexcept {
 		last_user_id_ = std::move(request).user_id;
 		return {};
 	}
 
-	generated::admin_health_response health(generated::admin_health_request) const noexcept {
+	generated::admin_health_response health(const generated::admin_health_request &) const & noexcept {
 		return {};
 	}
 
@@ -130,21 +130,18 @@ concept generated_resources_registrable =
 	    { warp::codegen::register_resources(builder, users, admin) } -> std::same_as<void>;
     };
 
-template <typename Service>
-auto bind_users_health_handler(std::shared_ptr<Service> service) {
-	return warp::codegen::bind_generated_endpoint<
-	    warp::codegen::request_contract_traits<generated::users_health_request>,
-	    warp::codegen::response_contract_traits<generated::users_health_response>, Service,
-	    generated::codegen_detail::users_health_request_handler_selector>(std::move(service));
-}
+template <typename Service, typename Endpoint, typename Selector>
+using bound_handler = decltype(Endpoint::bind(
+    std::bind_front(warp::codegen::detail::resolve_endpoint_member<Selector, Service, Endpoint>(),
+                    std::declval<std::shared_ptr<Service>>())));
 
 template <typename Service>
-auto bind_admin_health_handler(std::shared_ptr<Service> service) {
-	return warp::codegen::bind_generated_endpoint<
-	    warp::codegen::request_contract_traits<generated::admin_health_request>,
-	    warp::codegen::response_contract_traits<generated::admin_health_response>, Service,
-	    generated::codegen_detail::admin_health_request_handler_selector>(std::move(service));
-}
+using users_handler = bound_handler<Service, generated::users_health_endpoint_spec,
+                                    generated::codegen_detail::users_health_request_handler_selector>;
+
+template <typename Service>
+using admin_handler = bound_handler<Service, generated::admin_health_endpoint_spec,
+                                    generated::codegen_detail::admin_health_request_handler_selector>;
 
 static_assert(generated_routes_registrable<overloaded_codegen_service>);
 static_assert(generated_resources_registrable<overloaded_codegen_service>);
@@ -155,18 +152,10 @@ static_assert(generated_routes_registrable<same_request_cv_selected_service>);
 static_assert(generated_routes_registrable<noexcept_codegen_service>);
 static_assert(generated_routes_registrable<sync_only_codegen_service>);
 static_assert(generated_routes_registrable<mixed_result_codegen_service>);
-static_assert(warp::server::is_sync_route_handler<
-              decltype(bind_users_health_handler(std::declval<std::shared_ptr<sync_only_codegen_service>>()))>);
-static_assert(!warp::server::is_async_route_handler<
-              decltype(bind_users_health_handler(std::declval<std::shared_ptr<sync_only_codegen_service>>()))>);
-static_assert(warp::server::is_sync_route_handler<
-              decltype(bind_admin_health_handler(std::declval<std::shared_ptr<sync_only_codegen_service>>()))>);
-static_assert(!warp::server::is_async_route_handler<
-              decltype(bind_admin_health_handler(std::declval<std::shared_ptr<sync_only_codegen_service>>()))>);
-static_assert(warp::server::is_sync_route_handler<
-              decltype(bind_users_health_handler(std::declval<std::shared_ptr<mixed_result_codegen_service>>()))>);
-static_assert(warp::server::is_async_route_handler<
-              decltype(bind_admin_health_handler(std::declval<std::shared_ptr<mixed_result_codegen_service>>()))>);
+static_assert(warp::server::is_sync_route_handler<users_handler<sync_only_codegen_service>>);
+static_assert(warp::server::is_sync_route_handler<admin_handler<sync_only_codegen_service>>);
+static_assert(warp::server::is_sync_route_handler<users_handler<mixed_result_codegen_service>>);
+static_assert(warp::server::is_async_route_handler<admin_handler<mixed_result_codegen_service>>);
 
 using generated_health = generated::users_health_endpoint_spec;
 using manual_health = warp::http::endpoint<
@@ -223,13 +212,7 @@ void compile_resources(warp::server::server_builder &builder) {
 	compile_resources<same_request_cv_selected_service>(builder);
 	compile_resources<noexcept_codegen_service>(builder);
 	compile_resources<mixed_result_codegen_service>(builder);
-	using legacy =
-	    warp::codegen::generated_endpoint_binding<same_request_cv_selected_service,
-	                                              generated::users_health_request_route,
-	                                              warp::codegen::request_contract_traits<health_request>,
-	                                              warp::codegen::response_contract_traits<health_response>,
-	                                              generated::codegen_detail::users_health_request_handler_selector>;
-	legacy::register_route(builder, std::make_shared<same_request_cv_selected_service>());
+	compile_resources<sync_only_codegen_service>(builder);
 }
 
 } // namespace

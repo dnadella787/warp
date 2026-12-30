@@ -293,7 +293,9 @@ generated_items::items_api_routes routes(service);
 builder.register_resource(routes);
 ```
 
-See [users_resource_example.cpp](../examples/codegen/users_resource_example.cpp) for a complete resource.
+The generated adapter resolves each member at compile time and calls the same typed `route` overload
+used in [users_resource_example.cpp](../examples/codegen/users_resource_example.cpp).
+Both registration forms retain the service for the lifetime of the routes.
 
 ## Validate models independently
 
