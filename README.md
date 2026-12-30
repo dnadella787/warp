@@ -322,11 +322,12 @@ See [docs/benchmarking.md](docs/benchmarking.md) for benchmark setup, DB prerequ
 
 ### Roadmap
 
+Follow the [ordered implementation roadmap](docs/roadmap.md) for steps 01–16, their GitHub issues and the HTTP/2 design decision.
+
+Additional backlog
+
 - AuthN/Z
 - throttling based on available socket FDs on system
 - metrics
 - (m)TLS support
-- client library support
-- request/response interceptors
-- tag requests with a request ID header
 - fuzz targets for parser hardening

@@ -3,8 +3,6 @@ build
 cmake-build*
 .vscode
 build**
-AGENTS.md
-.agents/
 warp-custom-server.log
 *.crt
 *.key
