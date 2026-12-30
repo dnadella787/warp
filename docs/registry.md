@@ -76,7 +76,12 @@ When a route is added:
    - the single parameter child
 4. The terminal node appends a new route variant to its `routes` vector.
 
-Typed and generated route registration now flows through `compiled_route` metadata. At server construction time, `warp::server::route_runtime<Session>` builds the registry from the collected route definitions and binds each resulting `route_id` to the pre-normalized handler executor for that session type.
+For both handwritten and generated endpoints, `route<Endpoint>()` uses `Endpoint::route_type` to register the
+method, path and query constraints. At server construction time, `warp::server::route_runtime<Session>`
+builds the registry from those route definitions and binds each `route_id` to its executor.
+The [typed handler](threading-model.md#typed-dispatch-and-ownership) parses fields only after a match.
+For example, a missing `required_query<"limit">` excludes the route. If the route matches and the value
+cannot be parsed as an integer, the input contract returns 400.
 
 Because each HTTP method has its own root, paths such as `GET /name/{id}` and `DELETE /name/{id}` can coexist without conflict.
 

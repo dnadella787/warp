@@ -92,6 +92,32 @@ The benchmark binary contains:
 - the same `GET /ping` round trip with TLS enabled (`/tls:on`)
 - when `warp_BUILD_DB=ON`, a PostgreSQL-backed `GET /db/exchanges/nyse` round trip that queries `exchanges` for `exchange_code = 'NYSE'`
 
+## Generated handler comparison
+
+This local Release comparison used the [users API](../examples/codegen/users_api.yaml) before the typed
+endpoint change (`6e7a85f`) and after it. Both builds used Clang 22.1.2, C++20 and `-O3 -DNDEBUG` on
+macOS arm64.
+
+| Measurement | Original binder | Shared binder |
+|---|---:|---:|
+| Time per call | 767.5 ns | 584.3 ns |
+| Calls per second | 1.30 million | 1.71 million |
+| Counted `operator new` calls per request | 18 | 9 |
+| Users example executable | 516,552 bytes | 521,944 bytes |
+| Executable after `strip -x` | 357,072 bytes | 356,832 bytes |
+| Machine code in `__text` | 250,592 bytes | 248,084 bytes |
+
+A temporary harness called the synchronous `bind_generated_endpoint` result with a prepared lvalue
+request for `POST /users/alice?verbose=true&filter=all`, the trace header and a JSON body with both
+name fields. Each call included binding, validation, a mixed-result handler returning typed success,
+JSON serialization and response destruction. It excluded routing and network I/O. The table reports
+the median of five alternating runs per build, each using the median of 11 batches of 50,000 calls.
+The allocation counter covered ordinary C++ `operator new` calls.
+
+Borrowing the raw request eliminates the synchronous copy of its headers, body and parameter maps.
+Longer template symbols accounted for the increase in unstripped file size. The stripped file and
+machine code both shrank.
+
 ## Benchmark Target
 
 Enable benchmarks at configure time:

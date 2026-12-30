@@ -439,6 +439,8 @@ struct model_builder {
 			endpoint_model.route = std::move(route);
 
 			const auto prefix = resource.name + "_" + endpoint.name;
+			endpoint_model.endpoint_spec_name =
+			    reserve_public_type(prefix + "_endpoint_spec", endpoint.span, "endpoint spec");
 			endpoint_model.request_name = reserve_public_type(prefix + "_request", endpoint.span, "request contract");
 			endpoint_model.result_name = reserve_public_type(prefix + "_response", endpoint.span, "response contract");
 			endpoint_model.handler_name = handler_symbols.canonical(

@@ -1,0 +1,29 @@
+cpp_namespace: generated_items
+name: items
+endpoints:
+  - name: create
+    method: POST
+    path: /items/{id}
+    request:
+      parameters:
+        - name: id
+          in: path
+          type: int64
+          min: 1
+        - name: publish
+          in: query
+          type: bool
+        - name: x-trace
+          in: header
+          type: string
+      body:
+        type: string
+    response:
+      status: 201
+      body:
+        type: string
+  - name: health
+    method: GET
+    path: /health
+    response:
+      status: 204

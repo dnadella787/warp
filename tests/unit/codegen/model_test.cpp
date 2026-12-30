@@ -113,6 +113,26 @@ resources:
 	EXPECT_THROW(static_cast<void>(build_api_model(spec)), diagnostic_error);
 }
 
+TEST(ApiModelTest, ReservesEndpointSpecNamesAgainstSchemaCollisions) {
+	const auto spec = parse_api_spec(R"(
+name: users
+endpoints:
+  - name: fetch
+    path: /users
+    response:
+      status: 200
+      body:
+        type: object
+        name: UsersFetchEndpointSpec
+        fields:
+          - name: id
+            type: int64
+)");
+	const auto error = capture_diagnostic([&] { static_cast<void>(build_api_model(spec)); });
+	EXPECT_EQ(error.code, "model.symbol_collision");
+	EXPECT_NE(error.message.find("users_fetch_endpoint_spec"), std::string::npos);
+}
+
 TEST(ApiModelTest, RejectsNullableSchemas) {
 	const auto spec = parse_api_spec(R"(
 resources:

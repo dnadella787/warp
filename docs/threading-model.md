@@ -62,7 +62,7 @@ Each connection owns exactly one HTTP session object on its own socket strand.
 Shared behavior across both session implementations:
 
 - requests are read asynchronously with Beast
-- route handlers are normalized to the internal shape `warp::awaitable<warp::response>(warp::request&&)`
+- synchronous handlers execute inline on the connection strand and coroutine handlers run via `co_spawn`
 - multiple requests may be in flight on the same connection up to the internal pipeline limit
 - responses are buffered and written strictly in request order
 - once `Connection: close` is observed, Warp stops accepting new requests on that connection and drains what is already accepted
@@ -79,7 +79,7 @@ Important details:
   - no read is already in progress
   - the connection has not reached the pipeline limit
 - `http_session::on_read(...)` wraps the parsed Beast request as `warp::request`
-- the matched route handler is launched with `boost::asio::co_spawn(...)`
+- the route executor dispatches the matched sync or coroutine handler
 - `on_handler_complete(...)` stores the finished response
 - `do_write()` and `on_write(...)` flush responses in sequence order
 
@@ -93,7 +93,7 @@ Important details:
 
 - `start()` launches `read_loop()` and `write_loop()` with `co_spawn(...)`
 - `read_loop()` keeps reading requests until shutdown, `Connection: close`, or the pipeline limit blocks further reads
-- matched handlers are still launched independently with `co_spawn(...)`
+- synchronous handlers run in the read loop and coroutine handlers can suspend independently
 - completed responses are inserted into the ordered response map
 - `write_loop()` waits for the next sequence-ready response and `co_await`s `async_write(...)`
 - `steady_timer` instances are used as wake signals so the read loop can pause at the pipeline limit and the write loop can sleep until a response becomes ready
@@ -114,14 +114,29 @@ The current `warp::request` type:
 - stores route-specific path params injected later by the registry
 - exposes `json_body()` and `try_json_body()` helpers
 
-The registry matches only against the request path and fills `path_param(...)` values on a successful route match. The surrounding `route_runtime` then dispatches the already-bound sync or async executor for that `route_id`.
+The registry matches the HTTP method, path and query constraints, then fills `path_param(...)` values.
+The surrounding `route_runtime` dispatches the prebound sync or async executor for that `route_id`.
 
-Public route handlers may return either:
+### Typed dispatch and ownership
 
-- `warp::response`
-- `warp::awaitable<warp::response>`
+At registration, [server_builder](../include/warp/server/server_builder.hpp) adapts handwritten and generated
+[endpoints](../include/warp/http/endpoint.hpp) to the existing raw `route<RouteSpec>()` overload. The route
+table stores the same `sync_handler` or `async_handler` used by raw HTTP routes. A service registration binds
+the shared owner once. Concurrent connections can invoke that same service, so synchronize mutable shared state.
 
-`warp::server::server_builder` adapts both forms into the internal async route shape so dispatch stays uniform.
+After routing and request interceptors, the input contract parses the request and runs any validator once.
+A failure skips the user handler. On success, the binder moves the typed request into the call. The return
+type selects execution at compile time, independently of the session mode.
+
+- A synchronous binder borrows the raw request for the duration of the call. It creates no coroutine frame.
+- A coroutine binder owns the raw request and keeps the parsed object alive until the awaited handler completes.
+  References into either object must stay within that lifetime. When using `Endpoint::bind` directly, keep
+  the returned callable alive through completion, as the server does for registered routes.
+
+The output contract serializes typed results. A raw result inside `handler_result<T>` keeps its status,
+headers and body. Both paths and binding errors inherit the request version and keep-alive preference.
+Exceptions reach the normal session error handler. Response interceptors and the connection close policy
+still run before the ordered write.
 
 ## Registry Concurrency Assumption
 
@@ -151,6 +166,6 @@ The result is that a route which reaches `co_await db_pool->query(...)` does not
 - different client connections can make progress concurrently on different worker threads
 - socket I/O is still serialized per connection because each session runs on its own strand (request handling is not necessarily though)
 - callback mode is currently the lower-overhead default for raw event-loop latency
-- coroutine mode with async handlers remains useful when you may have async execution handlers (lots of DB queries for ex) and also allows the event loop to continue blocking on the request handler completing. Memory consumption per session grows because you start storing state for multiple requests at the same time but in exchange you get higher throughput.  
+- in either mode, suspended handlers can overlap on a connection and retain their request state until completion
 
 For measured callback-vs-coroutine event-loop overhead, see [benchmarking.md](benchmarking.md).

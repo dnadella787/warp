@@ -6,7 +6,9 @@
 
 #include <cstddef>
 #include <functional>
+#include <memory>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -16,6 +18,7 @@
 #include "warp/server/detail/route_definition.hpp"
 #include "warp/server/job.hpp"
 #include "warp/server/router/route_types.h"
+#include "warp/http/endpoint.hpp"
 #include "warp/http/event_loop_mode.hpp"
 #include "warp/http/http.hpp"
 #include "warp/logging/logger.hpp"
@@ -81,8 +84,24 @@ public:
 		return route<http::method::delete_, Path, QueryConstraints...>(std::forward<H>(handler));
 	}
 
-	// TODO: this one exists for the http_adapter codegen compilation, probably use friend + free function
-	// to not make this public in general
+	template <http::endpoint_spec Endpoint, typename H>
+	    requires std::is_copy_constructible_v<std::decay_t<H>> &&
+	             http::detail::endpoint_invocable<H, typename Endpoint::response_type, typename Endpoint::request_type>
+	server_builder &route(H &&handler) {
+		return route<typename Endpoint::route_type>(Endpoint::bind(std::forward<H>(handler)));
+	}
+
+	template <http::endpoint_spec Endpoint, typename Service, typename Member>
+	    requires std::is_member_function_pointer_v<Member> &&
+	             http::detail::endpoint_invocable<Member, typename Endpoint::response_type, Service &,
+	                                              typename Endpoint::request_type>
+	server_builder &route(std::shared_ptr<Service> service, Member member) {
+		if (!service) {
+			throw std::invalid_argument("service must not be null");
+		}
+		return route<Endpoint>(std::bind_front(member, std::move(service)));
+	}
+
 	template <http::route_registration_spec Spec, route_handler H>
 	server_builder &route(H &&handler) {
 		return route_typed(Spec::verb,

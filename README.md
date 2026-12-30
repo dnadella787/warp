@@ -79,9 +79,57 @@ Notes:
 - DB integration tests are only built when `warp_BUILD_DB=ON`
 - DB integration tests skip automatically when `WARP_DB_USER`, `WARP_DB_PASSWORD`, or `WARP_DB_NAME` are unset
 
+### Typed HTTP endpoints
+
+For structured requests, use `warp::http::endpoint<Route, Input, Output>`. Define the contracts in C++ or
+generate them from YAML. Either way, register a callable with `route<Endpoint>(handler)` or a service method
+with `route<Endpoint>(service, member)`.
+
+```cpp
+#include <warp/server/server_builder.hpp>
+
+namespace http = warp::http;
+
+struct delete_user_request {
+    std::int64_t user_id;
+};
+
+struct delete_user_response {
+    static constexpr unsigned status_code = 204;
+};
+
+using delete_user = http::endpoint<
+    http::route_spec<warp::method::delete_, "/users/{user_id}">,
+    http::request_fields<delete_user_request,
+        http::path_field_binding<&delete_user_request::user_id, "user_id">>,
+    http::empty_response_contract<delete_user_response>>;
+
+struct users {
+    delete_user_response remove(delete_user_request req);
+};
+
+auto make_server(std::shared_ptr<users> service) {
+    return warp::server::server_builder()
+        .port(8080)
+        .route<delete_user>(service, &users::remove)
+        .get<"/health">([](const warp::request &) { return warp::response::no_content(); })
+        .build();
+}
+```
+
+Warp parses the integer before calling `remove`. Invalid input returns 400. Success returns an empty 204.
+The same registration supports coroutine handlers returning `warp::awaitable<delete_user_response>`.
+Use `http::handler_result<delete_user_response>` when a handler can also return a raw HTTP error.
+
+Compare the [handwritten items API](examples/typed_items.hpp) with its
+[YAML equivalent](examples/codegen/items_api.yaml). The [endpoint guide](docs/codegen.md#one-service-two-contract-definitions)
+shows how to use the same service with either definition.
+
 ### Code Generation
 
-Warp can generate typed request/response models and route-registration adapters from a YAML API description. The generator surface lives under `warp::codegen`.
+Warp generates typed request and response models, endpoint aliases, and resource adapters from YAML.
+For example, register `generated_api::users_create_user_endpoint_spec` individually or use
+`register_resource(routes)` for every endpoint in the users resource.
 
 Two supported workflows:
 

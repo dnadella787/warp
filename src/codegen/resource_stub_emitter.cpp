@@ -275,13 +275,13 @@ std::string binding_expression(const std::string &request_type, const parameter_
 	const auto source_name = cpp_string_literal(parameter_wire_name(parameter));
 	switch (parameter.location) {
 	case parameter_location::path:
-		return "warp::codegen::path_field_binding<&" + request_type + "::" + parameter.member_name + ", " +
+		return "warp::http::path_field_binding<&" + request_type + "::" + parameter.member_name + ", " +
 		       source_name + ">";
 	case parameter_location::query:
-		return "warp::codegen::query_field_binding<&" + request_type + "::" + parameter.member_name + ", " +
+		return "warp::http::query_field_binding<&" + request_type + "::" + parameter.member_name + ", " +
 		       source_name + ">";
 	case parameter_location::header:
-		return "warp::codegen::header_field_binding<&" + request_type + "::" + parameter.member_name + ", " +
+		return "warp::http::header_field_binding<&" + request_type + "::" + parameter.member_name + ", " +
 		       source_name + ">";
 	}
 	throw std::invalid_argument("unsupported parameter location");
@@ -292,7 +292,7 @@ void emit_string_validation_lines(std::string &output, std::string_view indent, 
                                   const validation_rules &validation, std::string_view path_prefix_expression = {}) {
 	with_min_length(validation, [&](const auto min_length) {
 		std::string line(indent);
-		line.append("if (auto error = warp::codegen::validate_min_length(");
+		line.append("if (auto error = warp::http::validate_min_length(");
 		line.append(location_literal);
 		line.append(", ");
 		line.append(wire_name_literal);
@@ -312,7 +312,7 @@ void emit_string_validation_lines(std::string &output, std::string_view indent, 
 
 	with_max_length(validation, [&](const auto max_length) {
 		std::string line(indent);
-		line.append("if (auto error = warp::codegen::validate_max_length(");
+		line.append("if (auto error = warp::http::validate_max_length(");
 		line.append(location_literal);
 		line.append(", ");
 		line.append(wire_name_literal);
@@ -336,7 +336,7 @@ void emit_numeric_validation_lines(std::string &output, std::string_view indent,
                                    const validation_rules &validation, std::string_view path_prefix_expression = {}) {
 	with_numeric_min(validation, [&](const auto minimum) {
 		std::string line(indent);
-		line.append("if (auto error = warp::codegen::validate_min_value(");
+		line.append("if (auto error = warp::http::validate_min_value(");
 		line.append(location_literal);
 		line.append(", ");
 		line.append(wire_name_literal);
@@ -356,7 +356,7 @@ void emit_numeric_validation_lines(std::string &output, std::string_view indent,
 
 	with_numeric_max(validation, [&](const auto maximum) {
 		std::string line(indent);
-		line.append("if (auto error = warp::codegen::validate_max_value(");
+		line.append("if (auto error = warp::http::validate_max_value(");
 		line.append(location_literal);
 		line.append(", ");
 		line.append(wire_name_literal);
@@ -429,7 +429,7 @@ void emit_nested_schema_validation(std::string &output, const api_model &model, 
 			return;
 		}
 
-		const auto child_path = "warp::codegen::append_validation_path(" + std::string(path_prefix_expression) + ", " +
+		const auto child_path = "warp::http::append_validation_path(" + std::string(path_prefix_expression) + ", " +
 		                        cpp_string_literal(field_wire_name(field)) + ")";
 		append_line(output, std::string(indent) + "if (auto error = " + schema_validator_name(child_schema->name) +
 		                        "::validate(" + std::string(value_expression) + ", " + child_path +
@@ -449,7 +449,7 @@ void emit_nested_schema_validation(std::string &output, const api_model &model, 
 		return;
 	}
 
-	append_line(output, std::string(indent) + "const auto field_path = warp::codegen::append_validation_path(" +
+	append_line(output, std::string(indent) + "const auto field_path = warp::http::append_validation_path(" +
 	                        std::string(path_prefix_expression) + ", " + cpp_string_literal(field_wire_name(field)) +
 	                        ");");
 	append_line(output, std::string(indent) + "for (std::size_t i = 0; i < " + std::string(value_expression) +
@@ -457,7 +457,7 @@ void emit_nested_schema_validation(std::string &output, const api_model &model, 
 	append_line(output, std::string(indent) + "    if (auto error = " + schema_validator_name(child_schema->name) +
 	                        "::validate(" + std::string(value_expression) +
 	                        "[i], "
-	                        "warp::codegen::append_validation_index(field_path, i)); error.has_value()) {");
+	                        "warp::http::append_validation_index(field_path, i)); error.has_value()) {");
 	append_line(output, std::string(indent) + "        return error;");
 	append_line(output, std::string(indent) + "    }");
 	append_line(output, std::string(indent) + "}");
@@ -507,7 +507,7 @@ void emit_schema_validator(std::string &output, const api_model &model, const ob
 	}
 
 	append_line(output, "struct " + schema_validator_name(schema.name) + " {");
-	append_line(output, "    static std::optional<warp::codegen::binding_error> validate(const " + model.cpp_namespace +
+	append_line(output, "    static std::optional<warp::http::binding_error> validate(const " + model.cpp_namespace +
 	                        "::" + schema.name + " &value, std::string_view field_path_prefix = {}) {");
 	for (const auto &field : schema.fields) {
 		emit_schema_field_validation(output, model, field);
@@ -538,7 +538,7 @@ void emit_request_validator(std::string &output, const api_model &model, const e
 	append_line(output, "struct " + request_validator_name(endpoint) + " {");
 	append_line(output, "    using request_type = " + request_type + ";");
 	append_line(output);
-	append_line(output, "    static std::optional<warp::codegen::binding_error> validate(const request_type &value) {");
+	append_line(output, "    static std::optional<warp::http::binding_error> validate(const request_type &value) {");
 	for (const auto &parameter : endpoint.request.parameters) {
 		emit_request_parameter_validation(output, parameter);
 	}
@@ -563,19 +563,19 @@ void emit_request_contract_traits(std::string &output, const api_model &model, c
 	append_line(output, "template <>");
 	if (has_validation) {
 		append_line(output, "struct request_contract_traits<" + request_type +
-		                        "> : warp::codegen::validated_request_contract<");
-		append_line(output, "    warp::codegen::generated_request_contract<");
+		                        "> : warp::http::validated_request_contract<");
+		append_line(output, "    warp::http::request_fields<");
 		append_line(output, "        " + request_type);
 	} else {
 		append_line(output, "struct request_contract_traits<" + request_type +
-		                        "> : warp::codegen::generated_request_contract<");
+		                        "> : warp::http::request_fields<");
 		append_line(output, "    " + request_type);
 	}
 	for (const auto &parameter : endpoint.request.parameters) {
 		append_line(output, "        , " + binding_expression(request_type, parameter));
 	}
 	if (endpoint.request.body_type_name.has_value()) {
-		append_line(output, "        , warp::codegen::json_body_field_binding<&" + request_type + "::body>");
+		append_line(output, "        , warp::http::json_body_field_binding<&" + request_type + "::body>");
 	}
 	if (has_validation) {
 		append_line(output, "    >,");
@@ -592,7 +592,7 @@ void emit_response_contract_traits(std::string &output, const api_model &model, 
 	if (!endpoint.response.body_type_name.has_value()) {
 		append_line(output, "template <>");
 		append_line(output, "struct response_contract_traits<" + response_type +
-		                        "> : warp::codegen::empty_response_contract<" + response_type + "> {};");
+		                        "> : warp::http::empty_response_contract<" + response_type + "> {};");
 		append_line(output);
 		return;
 	}
@@ -633,12 +633,14 @@ void emit_endpoint_binding_alias(std::string &output, const api_model &model, co
 	const auto request_type = request_type_name(model, endpoint);
 	const auto response_type = response_type_name(model, endpoint);
 	const auto selector_name = qualified_generated_detail_name(model, handler_selector_name(endpoint));
-	append_line(output, "template <typename Service>");
-	append_line(output, "using " + endpoint_alias + " = warp::codegen::generated_endpoint_binding<");
-	append_line(output, "    Service,");
+	append_line(output, "using " + endpoint.endpoint_spec_name + " = warp::http::endpoint<");
 	append_line(output, "    " + route_alias_name(endpoint) + ",");
 	append_line(output, "    warp::codegen::request_contract_traits<" + request_type + ">,");
-	append_line(output, "    warp::codegen::response_contract_traits<" + response_type + ">,");
+	append_line(output, "    warp::codegen::response_contract_traits<" + response_type + ">>;");
+	append_line(output);
+	append_line(output, "template <typename Service>");
+	append_line(output, "using " + endpoint_alias + " = warp::codegen::generated_endpoint<");
+	append_line(output, "    Service, " + endpoint.endpoint_spec_name + ",");
 	append_line(output, "    " + selector_name + ">;");
 	append_line(output);
 }
@@ -650,7 +652,7 @@ void emit_resource_routes(std::string &output, const api_model &model, const res
 	}
 
 	for (const auto &endpoint : resource.endpoints) {
-		append_line(output, "using " + handler_result_alias_name(endpoint) + " = warp::codegen::handler_result<" +
+		append_line(output, "using " + handler_result_alias_name(endpoint) + " = warp::http::handler_result<" +
 		                        response_type_name(model, endpoint) + ">;");
 	}
 	if (!resource.endpoints.empty()) {

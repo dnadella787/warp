@@ -193,6 +193,10 @@ target_link_libraries(
         OpenSSL::Crypto
         Threads::Threads)
 
+if (APPLE)
+    target_link_libraries(warp_http PUBLIC fast_float)
+endif ()
+
 add_library(warp_codegen_runtime INTERFACE)
 target_include_directories(
     warp_codegen_runtime
@@ -277,19 +281,32 @@ set(warp_public_headers
     include/warp/db/postgres/connection_pool.hpp
     include/warp/db/postgres/result.hpp
     include/warp/http/body_builder.hpp
+    include/warp/http/contracts.hpp
+    include/warp/http/detail/type_traits.hpp
+    include/warp/http/detail/url_component_decode.hpp
+    include/warp/http/endpoint.hpp
     include/warp/http/event_loop_mode.hpp
     include/warp/http/http.hpp
     include/warp/logging/logger.hpp
+    include/warp/logging/sink.hpp
     include/warp/http/request.hpp
     include/warp/http/response.hpp
     include/warp/http/response_builder.hpp
     include/warp/http/string_map.hpp
+    include/warp/server/detail/interceptor_definition.hpp
+    include/warp/server/detail/route_definition.hpp
+    include/warp/server/interceptor/interceptor.h
+    include/warp/server/job.hpp
     include/warp/server/router/query_constraints.hpp
     include/warp/server/router/route_fixed_string.hpp
     include/warp/server/router/route_path.hpp
     include/warp/server/router/route_spec.hpp
+    include/warp/server/router/route_types.h
     include/warp/server/server.hpp
-    include/warp/server/server_builder.hpp)
+    include/warp/server/server_builder.hpp
+    include/warp/ssl/cert_loader.hpp
+    include/warp/ssl/file_cert_loader.hpp
+    include/warp/ssl/ssl_config.hpp)
 
 foreach(warp_public_header IN LISTS warp_public_headers)
     get_filename_component(warp_public_header_dir "${warp_public_header}" DIRECTORY)

@@ -5,7 +5,7 @@ Warp includes a code generation pipeline that turns a constrained YAML API descr
 - JSON request/response body structs
 - typed endpoint request envelopes
 - generated route-registration adapters grouped by resource
-- request parsing and response serialization glue for `warp::request` / `warp::response`
+- `warp::http::endpoint` aliases for individual registration
 
 ## YAML format
 
@@ -165,129 +165,158 @@ int main() {
 }
 ```
 
-## Generated artifacts
+## One service, two contract definitions
 
-`warp::codegen::api_stub_generator` emits two headers:
+The [C++ items API](../examples/typed_items.hpp) and [items YAML](../examples/codegen/items_api.yaml)
+define the same two routes. `POST /items/42?publish=true` takes an `x-trace` header and a JSON string body.
+`GET /health` returns an empty 204. The [integration tests](../tests/integration/typed_endpoint_integration_test.cpp)
+exercise both definitions in both event loop modes.
 
-- model header: JSON body structs, typed request envelopes, typed result structs
-  The generated body types now carry compact compile-time JSON field contracts and namespace-level generic `tag_invoke`
-  adapters instead of large per-type handwritten parse/serialize bodies.
-- resource header: request/response trait specializations, handler selectors, and a generated route-registration alias per resource
+### Define contracts in C++
 
-The generated resource adapter shape is:
+Start with [typed_items.hpp](../examples/typed_items.hpp). It includes only the public endpoint header and
+standard library headers. Each binding pairs a member pointer with its wire name. The JSON binding reads
+the entire body.
 
 ```cpp
-namespace warp::codegen {
+using create_fields = http::request_fields<
+    create_request,
+    http::path_field_binding<&create_request::id, "id">,
+    http::query_field_binding<&create_request::publish, "publish">,
+    http::header_field_binding<&create_request::x_trace, "x-trace">,
+    http::json_body_field_binding<&create_request::body>>;
 
-template <>
-struct request_contract_traits<generated_api::users_create_user_request>
-    : validated_request_contract<
-          generated_request_contract<
-              generated_api::users_create_user_request,
-              path_field_binding<&generated_api::users_create_user_request::user_id, "user_id">,
-              json_body_field_binding<&generated_api::users_create_user_request::body>>,
-          generated_api::codegen_detail::users_create_user_request_validator> {};
-
-template <>
-struct response_contract_traits<generated_api::users_create_user_response> {
-    using response_type = generated_api::users_create_user_response;
-    static constexpr unsigned status_code = response_type::status_code;
-    static constexpr bool has_body = true;
-
-    static decltype(auto) body(const response_type &value) {
-        return (value.body);
-    }
-
-    static decltype(auto) body(response_type &&value) {
-        return (std::move(value).body);
-    }
-};
-
-} // namespace warp::codegen
-
-template <typename Service>
-using users_create_user_request_endpoint = warp::codegen::generated_endpoint_binding<
-    Service,
-    users_create_user_request_route,
-    warp::codegen::request_contract_traits<generated_api::users_create_user_request>,
-    warp::codegen::response_contract_traits<generated_api::users_create_user_response>,
-    generated_api::codegen_detail::users_create_user_request_handler_selector>;
+using items_create_endpoint_spec = http::endpoint<
+    http::route_spec<http::method::post, "/items/{id}", http::required_query<"publish">>,
+    http::validated_request_contract<create_fields, validate_create>,
+    http::response_contract_traits<create_response>>;
 ```
 
-The resource class implements handlers like:
+- Use a default-constructible request. A query or header member of type `std::optional<T>` may be absent.
+  A required query constraint controls route selection independently of field binding.
+- Pass `create_fields` directly for an unvalidated input. To validate, give the validator a `request_type`
+  and a static `validate(const request_type &)` returning `std::optional<http::binding_error>`.
+  The example calls `http::validate_min_value("path parameter", "id", req.id, 1)`.
+- For JSON output, specialize `warp::http::response_contract_traits<T>` or pass a contract with
+  `response_type`, `status_code`, `has_body = true` and a static `body(response_type &&)` accessor.
+  The returned value must support Boost.JSON conversion. For an empty response, give the result a
+  static `status_code` and use `http::empty_response_contract<T>`.
 
-```cpp
-class users_resource {
-public:
-	explicit users_resource() = default;
-	generated_api::users_create_user_response create_user(generated_api::users_create_user_request request);
-} 
+### Generate the same contracts
+
+```bash
+./build/warp_codegen --spec examples/codegen/items_api.yaml --output-dir generated \
+  --model-header typed_endpoints_types.hpp --resource-header typed_endpoints_resources.hpp
 ```
 
-Handlers may return:
-
-- the generated result type directly
-- `warp::awaitable<result_type>`
-- the generated `<endpoint>_handler_result` alias when one implementation needs to return either the typed result or a raw `warp::response`
-- `warp::awaitable<..._handler_result>`
-
-Route registration dispatches through `warp::codegen::generated_endpoint_binding` and keeps overload selection static, so sync and coroutine handlers both work.
-
-Example:
+The model header contains request and response types and JSON field metadata. The resource header
+contains validators, trait specializations, endpoint aliases and service method selectors. For example,
+the SDK emits this public alias inside `generated_items`.
 
 ```cpp
-class users_resource {
-public:
-    generated_api::users_create_user_request_handler_result create_user(
-        generated_api::users_create_user_request request) {
-        if (request.body.name.empty()) {
-            return warp::response::bad_request("name must not be empty");
+using items_create_endpoint_spec = warp::http::endpoint<
+    items_create_query_route,
+    warp::codegen::request_contract_traits<generated_items::items_create_request>,
+    warp::codegen::response_contract_traits<generated_items::items_create_response>>;
+```
+
+### Register individual handlers
+
+Link `warp::warp_http` and add `examples` to the include path for the handwritten version. To use generated
+types, replace the first include with `#include "typed_endpoints_resources.hpp"`, add `generated` to the
+include path and change the namespace alias to `namespace api = generated_items;`.
+
+```cpp
+#include "typed_items.hpp"
+#include <warp/server/server_builder.hpp>
+#include <memory>
+
+namespace api = handwritten_items;
+using create_item = api::items_create_endpoint_spec;
+using health_endpoint = api::items_health_endpoint_spec;
+
+struct items_service {
+    warp::http::handler_result<create_item::response_type>
+    create(create_item::request_type req) const {
+        if (!req.publish) {
+            return warp::response::conflict("unpublished");
         }
+        return create_item::response_type{std::move(req.body)};
+    }
 
-        generated_api::users_create_user_response response;
-        response.body.id = 42;
-        response.body.active = true;
-        return response;
+    health_endpoint::response_type health(health_endpoint::request_type) const noexcept {
+        return {};
     }
 };
-```
 
-Register the class with the server builder like:
-```cpp
 int main() {
-	auto service = std::make_shared<users_resource>();
-	generated_api::users_api_routes routes(service);
-	auto server = warp::server::server_builder().address("127.0.0.1").port(8080).register_resource(routes).build();
-	server.run();
-	return 0;
+    auto service = std::make_shared<items_service>();
+    auto server = warp::server::server_builder()
+        .route<create_item>(service, &items_service::create)
+        .route<health_endpoint>([](health_endpoint::request_type) { return health_endpoint::response_type{}; })
+        .build();
+    server.run();
 }
 ```
 
+The builder retains the service and rejects a null owner during registration. For an overloaded method,
+select the signature explicitly, for example
+`static_cast<health_endpoint::response_type (items_service::*)(health_endpoint::request_type) const noexcept>(&items_service::health)`.
+A free function with the same request and result types works in place of a lambda.
+
+Handlers can return `T`, `warp::http::handler_result<T>`, or a `warp::awaitable` of either type.
+The generated `items_create_request_handler_result` alias names the same mixed result type. A raw
+`warp::response` inside that result preserves the application's status, headers and body. Warp applies
+the request version and keep-alive preference.
+
+For asynchronous storage, a coroutine can replace the first registration. Here `store->insert` is an
+awaitable operation on the application's store.
+
+```cpp
+builder.route<create_item>([store](create_item::request_type req)
+    -> warp::awaitable<create_item::response_type> {
+    co_await store->insert(req.id, req.body);
+    co_return create_item::response_type{std::move(req.body)};
+});
+```
+
+### Register a complete resource
+
+Generated resources select methods by the YAML endpoint names. For the items example, name the
+methods `create` and `health`. The generated selector checks the request and return types, const and
+reference qualifiers, and `noexcept`. Exactly one overload must match. Use the following registration
+in place of the two individual routes.
+
+```cpp
+generated_items::items_api_routes routes(service);
+builder.register_resource(routes);
+```
+
+See [users_resource_example.cpp](../examples/codegen/users_resource_example.cpp) for a complete resource.
+
 ## Request parsing and response serialization
 
-Each generated endpoint binds the incoming `warp::request` exactly once into a typed request envelope:
+The registry matches the route first. If a required query constraint is missing and no other route
+matches, Warp returns 404. After a match, invalid scalar values, missing required fields, malformed
+JSON and validation failures return 400. A missing or unsupported JSON content type returns 415.
+Binding errors use wire names and skip the handler. JSON input uses `boost::json::value_to` and
+output uses `boost::json::value_from`. The [runtime guide](threading-model.md#typed-dispatch-and-ownership)
+covers request lifetime and execution.
 
-- path/query/header parameters are parsed with explicit type checks
-- the resource header now uses reusable pointer-to-member binding templates instead of emitting one accessor struct per field
-- generated model headers describe JSON object schemas through reusable public-member metadata in `warp/codegen/json_object_contract.hpp`
-- JSON bodies require a JSON `Content-Type` such as `application/json` or `application/*+json`, and are converted with `boost::json::value_to`
-- request validation runs after typed request binding and before handler dispatch
-- invalid bindings become `400 Bad Request` responses with an error payload once a route matches; missing required query constraints on generated routes fail routing and return `404 Not Found`
-- validation errors use wire names, not sanitized C++ member names
+## Incremental migration
 
-Responses are serialized from the generated result type using reusable response contracts:
-
-- endpoints with a body serialize JSON automatically
-- generated response traits forward to the public `body` member directly
-- endpoints without a body emit the configured HTTP status and an empty body
-- generated route adapters still expose `request_contract_traits` / `response_contract_traits` specializations for direct use when needed
+Keep raw `get<Path>()`, `post<Path>()`, `route<RouteSpec>()` and existing resource registrations where
+they are useful. Older generated headers retain their `warp::codegen` traits, binding names and handler
+result aliases. Regenerate a resource when you want its new `<resource>_<endpoint>_endpoint_spec` aliases.
+The YAML schema is unchanged. When switching a resource to individual routes, remove its bulk
+registration to avoid registering the same route twice.
 
 ## Adding new endpoints or resources
 
 1. Add a new resource or endpoint entry to the YAML file.
 2. Regenerate headers with either `warp_codegen` or `warp_generate_stubs(...)`.
 3. Implement the generated request/response handler signatures on your service class.
-4. Register the derived resource with `server_builder`.
+4. Register individual endpoints or the complete resource with `server_builder`.
 
 ## Running tests
 
@@ -295,7 +324,7 @@ Responses are serialized from the generated result type using reusable response 
 cmake -S . -B build -Dwarp_BUILD_EXAMPLES=OFF -Dwarp_BUILD_BENCHMARKS=OFF
 cmake --build build --target warp_http_unit_tests warp_http_integration_tests -j4
 ./build/tests/warp_http_unit_tests --gtest_filter='ApiModelTest.*:SpecParserTest.*:DataClassEmitterTest.*:ApiStubGeneratorTest.*:ResourceEmitterTest.*'
-./build/tests/warp_http_integration_tests --gtest_filter='GeneratedApiIntegrationTest.*'
+./build/tests/warp_http_integration_tests --gtest_filter='*Generated*:*TypedEndpoint*'
 ```
 
 ## Example files

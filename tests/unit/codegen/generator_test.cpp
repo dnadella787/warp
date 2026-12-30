@@ -61,7 +61,7 @@ resources:
 	EXPECT_NE(generated.resource_header.find("namespace generated_api::codegen_detail {"), std::string::npos);
 	EXPECT_NE(
 	    generated.resource_header.find("struct request_contract_traits<generated_api::users_create_user_request> : "
-	                                   "warp::codegen::generated_request_contract<"),
+	                                   "warp::http::request_fields<"),
 	    std::string::npos);
 	EXPECT_EQ(generated.resource_header.find("struct users_create_user_request_validator {"), std::string::npos);
 	EXPECT_EQ(generated.resource_header.find("struct users_create_user_request_body_validator {"), std::string::npos);
@@ -70,24 +70,27 @@ resources:
 	    std::string::npos);
 	EXPECT_NE(generated.resource_header.find("static decltype(auto) body(response_type &&value) {"), std::string::npos);
 	EXPECT_NE(generated.resource_header.find(
-	              "warp::codegen::path_field_binding<&generated_api::users_create_user_request::user_id, "
+	              "warp::http::path_field_binding<&generated_api::users_create_user_request::user_id, "
 	              "\"user_id\">"),
 	          std::string::npos);
 	EXPECT_NE(generated.resource_header.find(
-	              "warp::codegen::header_field_binding<&generated_api::users_create_user_request::x_trace_id, "
+	              "warp::http::header_field_binding<&generated_api::users_create_user_request::x_trace_id, "
 	              "\"x-trace-id\">"),
 	          std::string::npos);
 	EXPECT_NE(generated.resource_header.find(
-	              "warp::codegen::json_body_field_binding<&generated_api::users_create_user_request::body>"),
+	              "warp::http::json_body_field_binding<&generated_api::users_create_user_request::body>"),
 	          std::string::npos);
 	EXPECT_NE(generated.resource_header.find("return (value.body);"), std::string::npos);
 	EXPECT_NE(generated.resource_header.find("return (std::move(value).body);"), std::string::npos);
+	EXPECT_NE(generated.resource_header.find("using users_create_user_endpoint_spec = warp::http::endpoint<"),
+	          std::string::npos);
+	EXPECT_NE(generated.resource_header.find("Service, users_create_user_endpoint_spec,"), std::string::npos);
 	EXPECT_NE(generated.resource_header.find("using users_create_user_request_endpoint = "
-	                                         "warp::codegen::generated_endpoint_binding<"),
+	                                         "warp::codegen::generated_endpoint<"),
 	          std::string::npos);
 	EXPECT_NE(
 	    generated.resource_header.find("using users_create_user_request_handler_result = "
-	                                   "warp::codegen::handler_result<generated_api::users_create_user_response>;"),
+	                                   "warp::http::handler_result<generated_api::users_create_user_response>;"),
 	    std::string::npos);
 	EXPECT_NE(generated.resource_header.find("struct users_create_user_request_handler_selector {"), std::string::npos);
 	EXPECT_NE(

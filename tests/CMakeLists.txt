@@ -52,6 +52,14 @@ set(GENERATED_SINGLETON_REQUIRED_QUERY_DIR "${CMAKE_CURRENT_BINARY_DIR}/generate
 set(GENERATED_NESTED_VALIDATION_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated/nested_validation")
 
 warp_generate_stubs(
+    TARGET generated_typed_endpoints_headers
+    SPEC "${PROJECT_SOURCE_DIR}/examples/codegen/items_api.yaml"
+    OUTPUT_DIR "${GENERATED_CODEGEN_DIR}"
+    MODEL_HEADER "typed_endpoints_types.hpp"
+    RESOURCE_HEADER "typed_endpoints_resources.hpp"
+)
+
+warp_generate_stubs(
     TARGET generated_users_api_headers
     SPEC "${PROJECT_SOURCE_DIR}/examples/codegen/users_api.yaml"
     OUTPUT_DIR "${GENERATED_CODEGEN_DIR}"
@@ -108,6 +116,7 @@ warp_generate_stubs(
 )
 
 set(warp_http_unit_test_sources
+    unit/endpoint_test.cpp
     unit/logger_test.cpp
     unit/request_test.cpp
     unit/response_test.cpp
@@ -140,6 +149,7 @@ set(warp_http_integration_test_sources
     integration/http_connection_and_error_integration_test.cpp
     integration/http_tls_integration_test.cpp
     integration/generated_api_integration_test.cpp
+    integration/typed_endpoint_integration_test.cpp
     integration/generated_query_routing_integration_test.cpp
     integration/generated_singleton_required_query_integration_test.cpp
     integration/generated_nested_validation_integration_test.cpp
@@ -149,10 +159,12 @@ add_warp_runtime_gtest_suite(warp_http_integration_tests
     ${warp_http_integration_test_sources}
 )
 add_dependencies(warp_http_integration_tests generated_users_api_headers)
+add_dependencies(warp_http_integration_tests generated_typed_endpoints_headers)
 add_dependencies(warp_http_integration_tests generated_query_routing_api_headers)
 add_dependencies(warp_http_integration_tests generated_singleton_required_query_api_headers)
 add_dependencies(warp_http_integration_tests generated_nested_validation_api_headers)
 target_include_directories(warp_http_integration_tests PRIVATE
+    "${PROJECT_SOURCE_DIR}/examples"
     "${GENERATED_CODEGEN_DIR}"
     "${GENERATED_QUERY_ROUTING_DIR}"
     "${GENERATED_SINGLETON_REQUIRED_QUERY_DIR}"
