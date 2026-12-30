@@ -8,22 +8,13 @@ namespace secondary = generated_multi_header_secondary_api;
 
 namespace {
 
-template <typename Request>
-concept has_generated_request_traits = requires(const warp::http::request &req) {
-	{
-		warp::codegen::request_contract_traits<Request>::parse(req)
-	} -> std::same_as<warp::codegen::parse_result<Request>>;
-};
-
-template <typename Response>
-concept has_generated_response_traits = requires {
-	{ warp::codegen::response_contract_traits<Response>::status_code } -> std::convertible_to<unsigned>;
-	{ warp::codegen::response_contract_traits<Response>::has_body } -> std::convertible_to<bool>;
-};
-
-static_assert(has_generated_request_traits<primary::users_health_request>);
-static_assert(has_generated_request_traits<secondary::users_health_request>);
-static_assert(has_generated_response_traits<primary::users_health_response>);
-static_assert(has_generated_response_traits<secondary::users_health_response>);
+using primary_health = primary::users_health_endpoint_spec;
+using secondary_health = secondary::users_health_endpoint_spec;
+static_assert(warp::http::endpoint_spec<primary_health>);
+static_assert(warp::http::endpoint_spec<secondary_health>);
+static_assert(std::same_as<primary_health::request_type, primary::users_health_request>);
+static_assert(std::same_as<secondary_health::request_type, secondary::users_health_request>);
+static_assert(std::same_as<primary_health::response_type, primary::users_health_response>);
+static_assert(std::same_as<secondary_health::response_type, secondary::users_health_response>);
 
 } // namespace

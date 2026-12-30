@@ -45,5 +45,4 @@ target_sources(users_resource_example
         codegen/users_resource_example.cpp)
 target_link_libraries(users_resource_example
     PRIVATE
-        warp_http
-        warp_codegen_core)
+        warp_http)

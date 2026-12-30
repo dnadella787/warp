@@ -54,7 +54,7 @@ std::string qualified_generated_detail_name(const api_model &model, const std::s
 	return generated_detail_namespace(model) + "::" + name;
 }
 
-std::string endpoint_binding_alias_name(const endpoint_model &endpoint) {
+std::string endpoint_alias_name(const endpoint_model &endpoint) {
 	return endpoint.request.name + "_endpoint";
 }
 
@@ -165,19 +165,8 @@ void emit_query_route_spec_aliases(std::string &output, const resource_model &re
 }
 
 std::string binding_expression(const std::string &request_type, const parameter_model &parameter) {
-	const auto source_name = cpp_string_literal(parameter.source_name);
-	switch (parameter.location) {
-	case parameter_location::path:
-		return "warp::http::path_field_binding<&" + request_type + "::" + parameter.member_name + ", " + source_name +
-		       ">";
-	case parameter_location::query:
-		return "warp::http::query_field_binding<&" + request_type + "::" + parameter.member_name + ", " + source_name +
-		       ">";
-	case parameter_location::header:
-		return "warp::http::header_field_binding<&" + request_type + "::" + parameter.member_name + ", " + source_name +
-		       ">";
-	}
-	throw std::invalid_argument("unsupported parameter location");
+	return "warp::http::" + std::string(to_string(parameter.location)) + "_field_binding<&" + request_type +
+	       "::" + parameter.member_name + ", " + cpp_string_literal(parameter.source_name) + ">";
 }
 
 void emit_request_parameter_validation(std::string &output, const parameter_model &parameter) {
@@ -243,59 +232,25 @@ void emit_request_validator(std::string &output, const api_model &model, const e
 	append_line(output);
 }
 
-void emit_request_contract_traits(std::string &output, const api_model &model, const endpoint_model &endpoint) {
+void emit_request_contract(std::string &output, const api_model &model, const endpoint_model &endpoint) {
 	const auto request_type = request_type_name(model, endpoint);
-	const auto has_validation = endpoint_has_request_validation(model, endpoint);
-	append_line(output, "template <>");
-	if (has_validation) {
-		append_line(output,
-		            "struct request_contract_traits<" + request_type + "> : warp::http::validated_request_contract<");
-		append_line(output, "    warp::http::request_fields<");
-		append_line(output, "        " + request_type);
-	} else {
-		append_line(output, "struct request_contract_traits<" + request_type + "> : warp::http::request_fields<");
-		append_line(output, "    " + request_type);
+	const auto validated = endpoint_has_request_validation(model, endpoint);
+	output += "using " + endpoint.request_contract_name + " = ";
+	if (validated) {
+		append_line(output, "warp::http::validated_request_contract<");
+		output += "    ";
 	}
+	output += "warp::http::request_fields<" + request_type;
 	for (const auto &parameter : endpoint.request.parameters) {
-		append_line(output, "        , " + binding_expression(request_type, parameter));
+		output += ",\n        " + binding_expression(request_type, parameter);
 	}
-	if (endpoint.request.body_type.has_value()) {
-		append_line(output, "        , warp::http::json_body_field_binding<&" + request_type + "::body>");
+	if (endpoint.request.body_type) {
+		output += ",\n        warp::http::json_body_field_binding<&" + request_type + "::body>";
 	}
-	if (has_validation) {
-		append_line(output, "    >,");
-		append_line(output,
-		            "    " + qualified_generated_detail_name(model, request_validator_name(endpoint)) + "> {};");
-	} else {
-		append_line(output, "> {};");
+	if (validated) {
+		output += ">,\n    " + qualified_generated_detail_name(model, request_validator_name(endpoint));
 	}
-	append_line(output);
-}
-
-void emit_response_contract_traits(std::string &output, const api_model &model, const endpoint_model &endpoint) {
-	const auto response_type = response_type_name(model, endpoint);
-	if (!endpoint.response.body_type.has_value()) {
-		append_line(output, "template <>");
-		append_line(output, "struct response_contract_traits<" + response_type +
-		                        "> : warp::http::empty_response_contract<" + response_type + "> {};");
-		append_line(output);
-		return;
-	}
-
-	append_line(output, "template <>");
-	append_line(output, "struct response_contract_traits<" + response_type + "> {");
-	append_line(output, "    using response_type = " + response_type + ";");
-	append_line(output, "    static constexpr unsigned status_code = response_type::status_code;");
-	append_line(output, "    static constexpr bool has_body = true;");
-	append_line(output);
-	append_line(output, "    static decltype(auto) body(const response_type &value) {");
-	append_line(output, "        return (value.body);");
-	append_line(output, "    }");
-	append_line(output);
-	append_line(output, "    static decltype(auto) body(response_type &&value) {");
-	append_line(output, "        return (std::move(value).body);");
-	append_line(output, "    }");
-	append_line(output, "};");
+	append_line(output, ">;");
 	append_line(output);
 }
 
@@ -313,15 +268,15 @@ void emit_handler_selector(std::string &output, const endpoint_model &endpoint) 
 	append_line(output, "};");
 }
 
-void emit_endpoint_binding_alias(std::string &output, const api_model &model, const endpoint_model &endpoint) {
-	const auto endpoint_alias = endpoint_binding_alias_name(endpoint);
-	const auto request_type = request_type_name(model, endpoint);
-	const auto response_type = response_type_name(model, endpoint);
+void emit_endpoint_alias(std::string &output, const api_model &model, const endpoint_model &endpoint) {
+	const auto endpoint_alias = endpoint_alias_name(endpoint);
+	const auto output_contract =
+	    endpoint.response.body_type ? "warp::http::json_response_contract" : "warp::http::empty_response_contract";
 	const auto selector_name = qualified_generated_detail_name(model, handler_selector_name(endpoint));
 	append_line(output, "using " + endpoint.endpoint_spec_name + " = warp::http::endpoint<");
 	append_line(output, "    " + route_alias_name(endpoint) + ",");
-	append_line(output, "    warp::codegen::request_contract_traits<" + request_type + ">,");
-	append_line(output, "    warp::codegen::response_contract_traits<" + response_type + ">>;");
+	append_line(output, "    " + endpoint.request_contract_name + ",");
+	append_line(output, "    " + std::string(output_contract) + "<" + response_type_name(model, endpoint) + ">>;");
 	append_line(output);
 	append_line(output, "template <typename Service>");
 	append_line(output, "using " + endpoint_alias + " = warp::codegen::generated_endpoint<");
@@ -345,14 +300,15 @@ void emit_resource_routes(std::string &output, const api_model &model, const res
 	}
 
 	for (const auto &endpoint : resource.endpoints) {
-		emit_endpoint_binding_alias(output, model, endpoint);
+		emit_request_contract(output, model, endpoint);
+		emit_endpoint_alias(output, model, endpoint);
 	}
 
 	append_line(output, "template <typename Service>");
 	append_line(output, "using " + resource.routes_class_name + " = warp::codegen::generated_resource<");
 	append_line(output, "    Service");
 	for (const auto &endpoint : resource.endpoints) {
-		append_line(output, "    , " + endpoint_binding_alias_name(endpoint) + "<Service>");
+		append_line(output, "    , " + endpoint_alias_name(endpoint) + "<Service>");
 	}
 	append_line(output, ">;");
 	append_line(output);
@@ -387,29 +343,12 @@ std::string resource_stub_emitter::emit_header(const api_model &model,
 			if (endpoint_has_request_validation(model, endpoint)) {
 				emit_request_validator(output, model, endpoint);
 			}
-		}
-	}
-
-	for (const auto &resource : model.resources) {
-		for (const auto &endpoint : resource.endpoints) {
 			emit_handler_selector(output, endpoint);
 			append_line(output);
 		}
 	}
 
 	append_line(output, "} // namespace " + generated_detail_namespace(model));
-	append_line(output);
-	append_line(output, "namespace warp::codegen {");
-	append_line(output);
-
-	for (const auto &resource : model.resources) {
-		for (const auto &endpoint : resource.endpoints) {
-			emit_request_contract_traits(output, model, endpoint);
-			emit_response_contract_traits(output, model, endpoint);
-		}
-	}
-
-	append_line(output, "} // namespace warp::codegen");
 	append_line(output);
 	append_line(output, "namespace " + model.cpp_namespace + " {");
 	append_line(output);

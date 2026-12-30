@@ -7,8 +7,6 @@
 #include <set>
 #include <string>
 #include <string_view>
-#include <utility>
-#include <vector>
 
 namespace warp::codegen {
 
@@ -43,56 +41,12 @@ std::string cpp_type(const schema_type &type) {
 	throw std::invalid_argument("unsupported schema type");
 }
 
-std::string field_cpp_type(const schema_type &type, bool required) {
-	const auto base = cpp_type(type);
-	return required ? base : "std::optional<" + base + ">";
-}
-
-struct generated_field {
-	std::string type_name;
-	std::string member_name;
-};
-
-std::vector<generated_field> schema_fields(const object_schema_model &schema) {
-	std::vector<generated_field> fields;
-	fields.reserve(schema.fields.size());
-	for (const auto &field : schema.fields) {
-		fields.push_back({.type_name = field_cpp_type(field.type, field.required), .member_name = field.member_name});
+void emit_field(std::string &output, const schema_type &type, const std::string &name, bool required = true) {
+	auto spelling = cpp_type(type);
+	if (!required) {
+		spelling = "std::optional<" + spelling + ">";
 	}
-	return fields;
-}
-
-std::vector<generated_field> request_fields(const endpoint_model &endpoint) {
-	std::vector<generated_field> fields;
-	fields.reserve(endpoint.request.parameters.size() + (endpoint.request.body_type.has_value() ? 1U : 0U));
-	for (const auto &parameter : endpoint.request.parameters) {
-		fields.push_back(
-		    {.type_name = field_cpp_type(parameter.type, parameter.required), .member_name = parameter.member_name});
-	}
-	if (endpoint.request.body_type.has_value()) {
-		fields.push_back({.type_name = cpp_type(*endpoint.request.body_type), .member_name = "body"});
-	}
-	return fields;
-}
-
-std::vector<generated_field> response_fields(const endpoint_model &endpoint) {
-	if (!endpoint.response.body_type.has_value()) {
-		return {};
-	}
-	return {{.type_name = cpp_type(*endpoint.response.body_type), .member_name = "body"}};
-}
-
-void emit_data_class(std::string &output, const std::string &name, const std::vector<generated_field> &fields,
-                     const std::vector<std::string> &extra_public_lines = {}) {
-	append_line(output, "struct " + name + " {");
-	for (const auto &field : fields) {
-		append_line(output, "\t" + field.type_name + " " + field.member_name + " {};");
-	}
-	for (const auto &line : extra_public_lines) {
-		append_line(output, "\t" + line);
-	}
-	append_line(output, "};");
-	append_line(output);
+	append_line(output, "\t" + spelling + " " + name + " {};");
 }
 
 std::string validation_argument(const schema_type &type, const validation_rules &rules) {
@@ -135,12 +89,6 @@ void emit_json_contract_specialization(std::string &output, std::string_view cpp
 	append_line(output);
 }
 
-void emit_object_schema(std::string &output, std::string &contract_output, std::string_view cpp_namespace,
-                        const object_schema_model &schema) {
-	emit_data_class(output, schema.name, schema_fields(schema));
-	emit_json_contract_specialization(contract_output, cpp_namespace, schema);
-}
-
 void emit_schema_with_dependencies(std::string &output, std::string &contract_output, const api_model &model,
                                    const object_schema_model &schema, std::set<std::string> &emitted) {
 	if (emitted.contains(schema.name)) {
@@ -159,17 +107,35 @@ void emit_schema_with_dependencies(std::string &output, std::string &contract_ou
 		}
 	}
 
-	emit_object_schema(output, contract_output, model.cpp_namespace, schema);
+	append_line(output, "struct " + schema.name + " {");
+	for (const auto &field : schema.fields) {
+		emit_field(output, field.type, field.member_name, field.required);
+	}
+	append_line(output, "};");
+	append_line(output);
+	emit_json_contract_specialization(contract_output, model.cpp_namespace, schema);
 	emitted.insert(schema.name);
 }
 
-void emit_request_contract(std::string &output, const endpoint_model &endpoint) {
-	emit_data_class(output, endpoint.request.name, request_fields(endpoint));
-}
+void emit_endpoint_types(std::string &output, const endpoint_model &endpoint) {
+	append_line(output, "struct " + endpoint.request.name + " {");
+	for (const auto &parameter : endpoint.request.parameters) {
+		emit_field(output, parameter.type, parameter.member_name, parameter.required);
+	}
+	if (endpoint.request.body_type) {
+		emit_field(output, *endpoint.request.body_type, "body");
+	}
+	append_line(output, "};");
+	append_line(output);
 
-void emit_result_contract(std::string &output, const endpoint_model &endpoint) {
-	emit_data_class(output, endpoint.result_name, response_fields(endpoint),
-	                {"static constexpr unsigned status_code = " + std::to_string(endpoint.response.status_code) + ";"});
+	append_line(output, "struct " + endpoint.result_name + " {");
+	if (endpoint.response.body_type) {
+		emit_field(output, *endpoint.response.body_type, "body");
+	}
+	append_line(output,
+	            "\tstatic constexpr unsigned status_code = " + std::to_string(endpoint.response.status_code) + ";");
+	append_line(output, "};");
+	append_line(output);
 }
 
 } // namespace
@@ -204,8 +170,7 @@ std::string data_class_emitter::emit_header(const api_model &model) const {
 
 	for (const auto &resource : model.resources) {
 		for (const auto &endpoint : resource.endpoints) {
-			emit_request_contract(output, endpoint);
-			emit_result_contract(output, endpoint);
+			emit_endpoint_types(output, endpoint);
 		}
 	}
 

@@ -3,6 +3,8 @@
 #include "warp/http/contracts.hpp"
 #include "warp/server/router/route_spec.hpp"
 
+#include <functional>
+
 namespace warp::http {
 
 namespace detail {

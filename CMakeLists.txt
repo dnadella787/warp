@@ -273,7 +273,6 @@ set(warp_public_headers
     include/warp/warp.hpp
     include/warp/validation.hpp
     include/warp/detail/type_traits.hpp
-    include/warp/codegen/detail/type_traits.hpp
     include/warp/codegen/generator.hpp
     include/warp/codegen/http_adapter.hpp
     include/warp/codegen/json_object_contract.hpp
@@ -282,7 +281,6 @@ set(warp_public_headers
     include/warp/db/postgres/result.hpp
     include/warp/http/body_builder.hpp
     include/warp/http/contracts.hpp
-    include/warp/http/detail/type_traits.hpp
     include/warp/http/detail/url_component_decode.hpp
     include/warp/http/endpoint.hpp
     include/warp/http/http.hpp

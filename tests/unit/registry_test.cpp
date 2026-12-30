@@ -1,7 +1,8 @@
 #include "server/router/registry.hpp"
 #include "server/router/route_pattern.hpp"
-#include "warp/codegen/http_adapter.hpp"
+#include "warp/http/contracts.hpp"
 #include "warp/server/router/route_spec.hpp"
+#include "warp/warp.hpp"
 
 #include <gtest/gtest.h>
 
@@ -141,24 +142,7 @@ std::string matched_route_name(registry &routes, const std::vector<std::string> 
 	return route_names.at(match->id.index());
 }
 
-} // namespace
-
-namespace warp::codegen {
-
-template <>
-struct request_contract_traits<::path_contract> {
-	static parse_result<::path_contract> parse(const warp::http::request &req) {
-		auto id = required_path_param<std::string>(req, "id");
-		if (!id.has_value()) {
-			return parse_result<::path_contract>::failure(id.error());
-		}
-		return parse_result<::path_contract>::success({.id = std::move(id).value()});
-	}
-};
-
-} // namespace warp::codegen
-
-namespace {
+using path_fields = warp::http::request_fields<path_contract, warp::http::path_field_binding<&path_contract::id, "id">>;
 
 TEST(RegistryTest, FindMatchesLiteralRouteAndMethod) {
 	registry routes;
@@ -205,7 +189,7 @@ TEST(RegistryTest, FindRejectsMalformedPercentEncodingInPathParameters) {
 	ASSERT_TRUE(match.has_value());
 	EXPECT_EQ(match->id, file_route_id);
 
-	const auto parsed = warp::codegen::parse_http_request<path_contract>(req);
+	const auto parsed = path_fields::parse(req);
 	ASSERT_FALSE(parsed.has_value());
 	EXPECT_EQ(parsed.error().status, status::bad_request);
 	EXPECT_EQ(parsed.error().code, "malformed_path_parameter");

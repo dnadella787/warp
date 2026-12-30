@@ -198,7 +198,8 @@ using items_create_endpoint_spec = http::endpoint<
 - Pass `create_fields` directly for an unvalidated input. To validate, give the validator a `request_type`
   and a static `validate(const request_type &)` returning `std::optional<http::binding_error>`.
   The example calls `http::validate_min_value("path parameter", "id", req.id, 1)`.
-- For JSON output, specialize `warp::http::response_contract_traits<T>` or pass a contract with
+- For a result with a static `status_code` and a `body` member, use `http::json_response_contract<T>`.
+  For custom JSON output, specialize `warp::http::response_contract_traits<T>` or pass a contract with
   `response_type`, `status_code`, `has_body = true` and a static `body(response_type &&)` accessor.
   The returned value must support Boost.JSON conversion. For an empty response, give the result a
   static `status_code` and use `http::empty_response_contract<T>`.
@@ -211,14 +212,14 @@ using items_create_endpoint_spec = http::endpoint<
 ```
 
 The model header contains request and response types and JSON field metadata. The resource header
-contains validators, trait specializations, endpoint aliases and service method selectors. For example,
+contains request contracts, validators, endpoint aliases and service method selectors. For example,
 the SDK emits this public alias inside `generated_items`.
 
 ```cpp
 using items_create_endpoint_spec = warp::http::endpoint<
     items_create_query_route,
-    warp::codegen::request_contract_traits<generated_items::items_create_request>,
-    warp::codegen::response_contract_traits<generated_items::items_create_response>>;
+    items_create_request_contract,
+    warp::http::json_response_contract<generated_items::items_create_response>>;
 ```
 
 ### Register individual handlers
@@ -327,13 +328,13 @@ JSON input uses `boost::json::value_to` and
 output uses `boost::json::value_from`. The [runtime guide](threading-model.md#typed-dispatch-and-ownership)
 covers request lifetime and execution.
 
-## Incremental migration
+## Updating generated headers
 
-Keep raw `get<Path>()`, `post<Path>()`, `route<RouteSpec>()` and existing resource registrations where
-they are useful. Older generated headers retain their `warp::codegen` traits, binding names and handler
-result aliases. Regenerate a resource when you want its new `<resource>_<endpoint>_endpoint_spec` aliases.
-The YAML schema is unchanged. When switching a resource to individual routes, remove its bulk
-registration to avoid registering the same route twice.
+Regenerate both headers together when upgrading. Older headers that use the removed codegen
+adapters need the current generator. Existing YAML and service method signatures work unchanged.
+Use the endpoint alias's `request_contract_type` and `response_contract_type` for direct access to its
+contracts. When switching a resource to individual routes, remove its bulk registration to avoid
+registering the same route twice.
 
 ## Adding new endpoints or resources
 

@@ -1,10 +1,9 @@
 #pragma once
 
-#include "warp/http/detail/type_traits.hpp"
-#include "warp/validation.hpp"
 #include "warp/http/http.hpp"
 #include "warp/http/response_builder.hpp"
 #include "warp/server/router/route_fixed_string.hpp"
+#include "warp/validation.hpp"
 
 #include <boost/json/value_from.hpp>
 #include <boost/json/value_to.hpp>
@@ -19,7 +18,6 @@
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
-#include <functional>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -115,10 +113,6 @@ inline response to_error_response(const binding_error &error, unsigned version =
 		body.set("code", error.code);
 	}
 	return response_builder().status(error.status).version(version).body(body.build()).build();
-}
-
-inline response to_bad_request_response(const binding_error &error, unsigned version = 11) {
-	return to_error_response(error, version);
 }
 
 } // namespace detail
@@ -409,30 +403,13 @@ std::optional<binding_error> validate_max_value(std::string_view location, std::
 
 namespace detail {
 
-template <typename Class, typename Value, auto Setter>
-struct member_setter {
-	using class_type = Class;
-	using value_type = Value;
-
-	static_assert(std::is_invocable_v<decltype(Setter), class_type &, value_type>,
-	              "member_setter requires an invocable setter with signature compatible with (Class&, Value)");
-
-	static void set(class_type &out, value_type value) noexcept(noexcept(std::invoke(Setter, out, std::move(value)))) {
-		static_cast<void>(std::invoke(Setter, out, std::move(value)));
-	}
-};
-
-template <auto Setter>
-using deduced_member_setter = member_setter<typename member_function_traits<decltype(Setter)>::class_type,
-                                            typename member_function_traits<decltype(Setter)>::argument_type, Setter>;
-
 template <auto Member>
-struct deduced_member_accessor {
+struct field_binding {
 	using traits = warp::detail::member_object_pointer_traits<decltype(Member)>;
-	using class_type = typename traits::class_type;
+	using request_type = typename traits::class_type;
 	using value_type = typename traits::value_type;
 
-	static void set(class_type &out, value_type value) noexcept(noexcept(out.*Member = std::move(value))) {
+	static void set(request_type &out, value_type &&value) {
 		out.*Member = std::move(value);
 	}
 };
@@ -441,10 +418,9 @@ struct deduced_member_accessor {
 
 // request_fields checks target errors once, then uses parse_unchecked for each
 // path/query field. Handwritten routes can still omit a required field.
-template <typename Accessor, fixed_string Name>
-struct path_binding {
-	using request_type = Accessor::class_type;
-	using value_type = Accessor::value_type;
+template <auto Member, fixed_string Name>
+struct path_field_binding : detail::field_binding<Member> {
+	using value_type = typename detail::field_binding<Member>::value_type;
 
 	static_assert(!warp::detail::optional_value_traits<value_type>::is_optional,
 	              "path bindings must target a non-optional member");
@@ -456,16 +432,11 @@ struct path_binding {
 	static parse_result<value_type> parse_unchecked(const request &req) {
 		return detail::required_path_param_unchecked<value_type>(req, Name.view());
 	}
-
-	static void set(request_type &out, value_type value) {
-		Accessor::set(out, std::move(value));
-	}
 };
 
-template <typename Accessor, fixed_string Name>
-struct query_binding {
-	using request_type = typename Accessor::class_type;
-	using value_type = typename Accessor::value_type;
+template <auto Member, fixed_string Name>
+struct query_field_binding : detail::field_binding<Member> {
+	using value_type = typename detail::field_binding<Member>::value_type;
 	using scalar_type = typename warp::detail::optional_value_traits<value_type>::value_type;
 
 	static parse_result<value_type> parse(const request &req) {
@@ -483,16 +454,11 @@ struct query_binding {
 			return detail::required_query_param_unchecked<value_type>(req, Name.view());
 		}
 	}
-
-	static void set(request_type &out, value_type value) {
-		Accessor::set(out, std::move(value));
-	}
 };
 
-template <typename Accessor, fixed_string Name>
-struct header_binding {
-	using request_type = typename Accessor::class_type;
-	using value_type = typename Accessor::value_type;
+template <auto Member, fixed_string Name>
+struct header_field_binding : detail::field_binding<Member> {
+	using value_type = typename detail::field_binding<Member>::value_type;
 	using scalar_type = typename warp::detail::optional_value_traits<value_type>::value_type;
 
 	static parse_result<value_type> parse(const request &req) {
@@ -502,16 +468,11 @@ struct header_binding {
 			return required_header_param<value_type>(req, Name.view());
 		}
 	}
-
-	static void set(request_type &out, value_type value) {
-		Accessor::set(out, std::move(value));
-	}
 };
 
-template <typename Accessor>
-struct json_body_binding {
-	using request_type = typename Accessor::class_type;
-	using value_type = typename Accessor::value_type;
+template <auto Member>
+struct json_body_field_binding : detail::field_binding<Member> {
+	using value_type = typename detail::field_binding<Member>::value_type;
 
 	static_assert(!warp::detail::optional_value_traits<value_type>::is_optional,
 	              "JSON body bindings must target a non-optional member");
@@ -519,47 +480,7 @@ struct json_body_binding {
 	static parse_result<value_type> parse(const request &req) {
 		return json_body<value_type>(req);
 	}
-
-	static void set(request_type &out, value_type value) {
-		Accessor::set(out, std::move(value));
-	}
 };
-
-template <typename Request, typename Value, auto Setter, fixed_string Name>
-using path_member_binding = path_binding<detail::member_setter<Request, Value, Setter>, Name>;
-
-template <typename Request, typename Value, auto Setter, fixed_string Name>
-using query_member_binding = query_binding<detail::member_setter<Request, Value, Setter>, Name>;
-
-template <typename Request, typename Value, auto Setter, fixed_string Name>
-using header_member_binding = header_binding<detail::member_setter<Request, Value, Setter>, Name>;
-
-template <typename Request, typename Value, auto Setter>
-using json_body_member_binding = json_body_binding<detail::member_setter<Request, Value, Setter>>;
-
-template <auto Member, fixed_string Name>
-using path_field_binding = path_binding<detail::deduced_member_accessor<Member>, Name>;
-
-template <auto Member, fixed_string Name>
-using query_field_binding = query_binding<detail::deduced_member_accessor<Member>, Name>;
-
-template <auto Member, fixed_string Name>
-using header_field_binding = header_binding<detail::deduced_member_accessor<Member>, Name>;
-
-template <auto Member>
-using json_body_field_binding = json_body_binding<detail::deduced_member_accessor<Member>>;
-
-template <auto Setter, fixed_string Name>
-using path_setter_binding = path_binding<detail::deduced_member_setter<Setter>, Name>;
-
-template <auto Setter, fixed_string Name>
-using query_setter_binding = query_binding<detail::deduced_member_setter<Setter>, Name>;
-
-template <auto Setter, fixed_string Name>
-using header_setter_binding = header_binding<detail::deduced_member_setter<Setter>, Name>;
-
-template <auto Setter>
-using json_body_setter_binding = json_body_binding<detail::deduced_member_setter<Setter>>;
 
 template <typename Request, typename... Bindings>
 struct request_fields {
@@ -626,6 +547,21 @@ struct validated_request_contract {
 		}
 
 		return parsed;
+	}
+};
+
+template <typename Response>
+struct json_response_contract {
+	using response_type = Response;
+	static constexpr unsigned status_code = Response::status_code;
+	static constexpr bool has_body = true;
+
+	static decltype(auto) body(const Response &value) {
+		return (value.body);
+	}
+
+	static decltype(auto) body(Response &&value) {
+		return (std::move(value).body);
 	}
 };
 

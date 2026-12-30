@@ -51,45 +51,6 @@ struct users_health_request_handler_selector {
 
 } // namespace generated_api::codegen_detail
 
-namespace warp::codegen {
-
-template <>
-struct request_contract_traits<generated_api::users_create_user_request>
-    : warp::http::validated_request_contract<
-          warp::http::request_fields<
-              generated_api::users_create_user_request,
-              warp::http::path_field_binding<&generated_api::users_create_user_request::user_id, "user_id">,
-              warp::http::query_field_binding<&generated_api::users_create_user_request::verbose, "verbose">,
-              warp::http::query_field_binding<&generated_api::users_create_user_request::filter, "filter">,
-              warp::http::header_field_binding<&generated_api::users_create_user_request::x_trace_id, "x-trace-id">,
-              warp::http::json_body_field_binding<&generated_api::users_create_user_request::body>>,
-          generated_api::codegen_detail::users_create_user_request_validator> {};
-
-template <>
-struct response_contract_traits<generated_api::users_create_user_response> {
-	using response_type = generated_api::users_create_user_response;
-	static constexpr unsigned status_code = response_type::status_code;
-	static constexpr bool has_body = true;
-
-	static decltype(auto) body(const response_type &value) {
-		return (value.body);
-	}
-
-	static decltype(auto) body(response_type &&value) {
-		return (std::move(value).body);
-	}
-};
-
-template <>
-struct request_contract_traits<generated_api::users_health_request>
-    : warp::http::request_fields<generated_api::users_health_request> {};
-
-template <>
-struct response_contract_traits<generated_api::users_health_response>
-    : warp::http::empty_response_contract<generated_api::users_health_response> {};
-
-} // namespace warp::codegen
-
 namespace generated_api {
 
 using users_create_user_request_route = warp::http::route_spec<warp::method::post, "/users/{user_id}">;
@@ -98,20 +59,30 @@ using users_health_request_route = warp::http::route_spec<warp::method::get, "/h
 using users_create_user_request_handler_result = warp::http::handler_result<generated_api::users_create_user_response>;
 using users_health_request_handler_result = warp::http::handler_result<generated_api::users_health_response>;
 
+using users_create_user_request_contract = warp::http::validated_request_contract<
+    warp::http::request_fields<
+        generated_api::users_create_user_request,
+        warp::http::path_field_binding<&generated_api::users_create_user_request::user_id, "user_id">,
+        warp::http::query_field_binding<&generated_api::users_create_user_request::verbose, "verbose">,
+        warp::http::query_field_binding<&generated_api::users_create_user_request::filter, "filter">,
+        warp::http::header_field_binding<&generated_api::users_create_user_request::x_trace_id, "x-trace-id">,
+        warp::http::json_body_field_binding<&generated_api::users_create_user_request::body>>,
+    generated_api::codegen_detail::users_create_user_request_validator>;
+
 using users_create_user_endpoint_spec =
-    warp::http::endpoint<users_create_user_request_route,
-                         warp::codegen::request_contract_traits<generated_api::users_create_user_request>,
-                         warp::codegen::response_contract_traits<generated_api::users_create_user_response>>;
+    warp::http::endpoint<users_create_user_request_route, users_create_user_request_contract,
+                         warp::http::json_response_contract<generated_api::users_create_user_response>>;
 
 template <typename Service>
 using users_create_user_request_endpoint =
     warp::codegen::generated_endpoint<Service, users_create_user_endpoint_spec,
                                       generated_api::codegen_detail::users_create_user_request_handler_selector>;
 
+using users_health_request_contract = warp::http::request_fields<generated_api::users_health_request>;
+
 using users_health_endpoint_spec =
-    warp::http::endpoint<users_health_request_route,
-                         warp::codegen::request_contract_traits<generated_api::users_health_request>,
-                         warp::codegen::response_contract_traits<generated_api::users_health_response>>;
+    warp::http::endpoint<users_health_request_route, users_health_request_contract,
+                         warp::http::empty_response_contract<generated_api::users_health_response>>;
 
 template <typename Service>
 using users_health_request_endpoint =

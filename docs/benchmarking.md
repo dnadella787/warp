@@ -105,7 +105,7 @@ macOS arm64.
 | Executable after `strip -x` | 357,072 bytes | 356,832 bytes |
 | Machine code in `__text` | 250,592 bytes | 248,084 bytes |
 
-A temporary harness called the synchronous `bind_generated_endpoint` result with a prepared lvalue
+A temporary harness called the generated synchronous handler with a prepared lvalue
 request for `POST /users/alice?verbose=true&filter=all`, the trace header and a JSON body with both
 name fields. Each call included binding, validation, a mixed-result handler returning typed success,
 JSON serialization and response destruction. It excluded routing and network I/O. The table reports

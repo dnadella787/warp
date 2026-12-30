@@ -1,7 +1,7 @@
 #include "codegen/resource_emitter.hpp"
 #include "codegen/model.hpp"
 #include "codegen/spec_parser.hpp"
-#include "warp/codegen/http_adapter.hpp"
+#include "warp/http/contracts.hpp"
 
 #include <gtest/gtest.h>
 
@@ -23,15 +23,15 @@ struct validation_test_request {
 struct validation_test_request_validator {
 	using request_type = validation_test_request;
 
-	static std::optional<warp::codegen::binding_error> validate(const request_type &value) {
+	static std::optional<warp::http::binding_error> validate(const request_type &value) {
 		if (value.limit.has_value()) {
-			if (auto error = warp::codegen::validate_min_value("query parameter", "limit", *value.limit, 1);
+			if (auto error = warp::http::validate_min_value("query parameter", "limit", *value.limit, 1);
 			    error.has_value()) {
 				return error;
 			}
 		}
 
-		if (auto error = warp::codegen::validate_min_length("header", "x-trace-id", value.trace_id, 3);
+		if (auto error = warp::http::validate_min_length("header", "x-trace-id", value.trace_id, 3);
 		    error.has_value()) {
 			return error;
 		}
@@ -40,14 +40,15 @@ struct validation_test_request_validator {
 	}
 };
 
-using validation_test_base_contract = warp::codegen::generated_request_contract<
-    validation_test_request, warp::codegen::query_field_binding<&validation_test_request::limit, "limit">,
-    warp::codegen::header_field_binding<&validation_test_request::trace_id, "x-trace-id">>;
+using validation_test_base_contract =
+    warp::http::request_fields<validation_test_request,
+                               warp::http::query_field_binding<&validation_test_request::limit, "limit">,
+                               warp::http::header_field_binding<&validation_test_request::trace_id, "x-trace-id">>;
 
 using validation_test_contract =
-    warp::codegen::validated_request_contract<validation_test_base_contract, validation_test_request_validator>;
+    warp::http::validated_request_contract<validation_test_base_contract, validation_test_request_validator>;
 
-TEST(ResourceEmitterTest, EmitsTraitsAndSharedOwnershipRouteAdapters) {
+TEST(ResourceEmitterTest, EmitsContractsAndSharedOwnershipRouteAdapters) {
 	const auto spec = parse_api_spec(R"(
 resources:
   - name: users
@@ -91,10 +92,9 @@ resources:
 
 	EXPECT_NE(output.find("#include \"generated_models.hpp\""), std::string::npos);
 	EXPECT_NE(output.find("namespace generated_api::codegen_detail {"), std::string::npos);
-	EXPECT_NE(output.find("struct request_contract_traits<generated_api::users_create_user_request> : "
-	                      "warp::http::request_fields<"),
+	EXPECT_NE(output.find("using users_create_user_request_contract = "
+	                      "warp::http::request_fields<generated_api::users_create_user_request,"),
 	          std::string::npos);
-	EXPECT_NE(output.find("warp::http::request_fields<"), std::string::npos);
 	EXPECT_EQ(output.find("struct users_create_user_request_validator {"), std::string::npos);
 	EXPECT_EQ(output.find("struct users_create_user_request_body_validator {"), std::string::npos);
 	EXPECT_EQ(output.find("if (value.verbose.has_value()) {\n        }"), std::string::npos);
@@ -109,22 +109,9 @@ resources:
 	          std::string::npos);
 	EXPECT_NE(output.find("warp::http::json_body_field_binding<&generated_api::users_create_user_request::body>"),
 	          std::string::npos);
-	EXPECT_NE(output.find("struct response_contract_traits<generated_api::users_create_user_response> {"),
+	EXPECT_NE(output.find("warp::http::json_response_contract<generated_api::users_create_user_response>>;"),
 	          std::string::npos);
-	EXPECT_NE(output.find("using response_type = generated_api::users_create_user_response;"), std::string::npos);
-	EXPECT_NE(output.find("static constexpr unsigned status_code = response_type::status_code;"), std::string::npos);
-	EXPECT_NE(output.find("static constexpr bool has_body = true;"), std::string::npos);
-	EXPECT_NE(output.find("static decltype(auto) body(const response_type &value) {"), std::string::npos);
-	EXPECT_NE(output.find("return (value.body);"), std::string::npos);
-	EXPECT_NE(output.find("static decltype(auto) body(response_type &&value) {"), std::string::npos);
-	EXPECT_NE(output.find("return (std::move(value).body);"), std::string::npos);
-	EXPECT_EQ(output.find("warp::codegen::deduced_body_response_contract<"), std::string::npos);
-	EXPECT_EQ(output.find("static_cast<const generated_api::users_create_user_response_body "
-	                      "&(generated_api::users_create_user_response::*)() const & noexcept>"
-	                      "(&generated_api::users_create_user_response::body)"),
-	          std::string::npos);
-	EXPECT_NE(output.find("struct response_contract_traits<generated_api::users_health_response> : "
-	                      "warp::http::empty_response_contract<generated_api::users_health_response> {};"),
+	EXPECT_NE(output.find("warp::http::empty_response_contract<generated_api::users_health_response>>;"),
 	          std::string::npos);
 	EXPECT_NE(output.find("using users_create_user_request_endpoint = warp::codegen::generated_endpoint<"),
 	          std::string::npos);
@@ -133,18 +120,8 @@ resources:
 	          std::string::npos);
 	EXPECT_NE(output.find("using users_api_routes = warp::codegen::generated_resource<"), std::string::npos);
 	EXPECT_NE(output.find("struct users_create_user_request_handler_selector {"), std::string::npos);
-	EXPECT_NE(output.find("warp::codegen::request_contract_traits<generated_api::users_create_user_request>,"),
-	          std::string::npos);
-	EXPECT_NE(output.find("warp::codegen::response_contract_traits<generated_api::users_create_user_response>>;"),
-	          std::string::npos);
+	EXPECT_NE(output.find("    users_create_user_request_contract,"), std::string::npos);
 	EXPECT_NE(output.find("generated_api::codegen_detail::users_create_user_request_handler_selector>;"),
-	          std::string::npos);
-	EXPECT_EQ(output.find("struct users_create_user_request_user_id_accessor {"), std::string::npos);
-	EXPECT_EQ(output.find("struct users_create_user_response_body_accessor {"), std::string::npos);
-	EXPECT_EQ(output.find("using users_create_user_request_contract ="), std::string::npos);
-	EXPECT_EQ(output.find("using users_create_user_response_contract ="), std::string::npos);
-	EXPECT_EQ(output.find("[](Service &service, generated_api::users_create_user_request &&typed_request) "
-	                      "-> decltype(auto) {"),
 	          std::string::npos);
 }
 
@@ -181,9 +158,11 @@ resources:
 	          std::string::npos);
 	EXPECT_NE(output.find("using admin_health_request_endpoint = warp::codegen::generated_endpoint<"),
 	          std::string::npos);
-	EXPECT_NE(output.find("warp::codegen::request_contract_traits<generated_api::users_health_request>,"),
-	          std::string::npos);
-	EXPECT_NE(output.find("warp::codegen::response_contract_traits<generated_api::admin_health_response>>;"),
+	EXPECT_NE(
+	    output.find(
+	        "using users_health_request_contract = warp::http::request_fields<generated_api::users_health_request"),
+	    std::string::npos);
+	EXPECT_NE(output.find("warp::http::empty_response_contract<generated_api::admin_health_response>>;"),
 	          std::string::npos);
 	EXPECT_NE(output.find("generated_api::codegen_detail::users_health_request_handler_selector>;"), std::string::npos);
 	EXPECT_NE(output.find("generated_api::codegen_detail::admin_health_request_handler_selector>;"), std::string::npos);
@@ -224,7 +203,7 @@ resources:
 	    std::string::npos);
 }
 
-TEST(ResourceEmitterTest, EmitsNamespaceQualifiedTraitSpecializationsWithoutAliasGlue) {
+TEST(ResourceEmitterTest, KeepsRequestContractsInTheirGeneratedNamespaces) {
 	const auto primary_spec = parse_api_spec(R"(
 cpp_namespace: generated_primary_api
 resources:
@@ -253,34 +232,14 @@ resources:
 
 	EXPECT_NE(primary_output.find("namespace generated_primary_api::codegen_detail {"), std::string::npos);
 	EXPECT_NE(secondary_output.find("namespace generated_secondary_api::codegen_detail {"), std::string::npos);
-	EXPECT_EQ(primary_output.find("struct request_contract_traits<generated_primary_api::users_health_request> : "
-	                              "warp::http::validated_request_contract<"),
+	EXPECT_NE(primary_output.find("using users_health_request_contract = "
+	                              "warp::http::request_fields<generated_primary_api::users_health_request>;"),
 	          std::string::npos);
-	EXPECT_EQ(secondary_output.find("struct request_contract_traits<generated_secondary_api::users_health_request> : "
-	                                "warp::http::validated_request_contract<"),
-	          std::string::npos);
-	EXPECT_NE(primary_output.find("struct request_contract_traits<generated_primary_api::users_health_request> : "
-	                              "warp::http::request_fields<"),
-	          std::string::npos);
-	EXPECT_NE(secondary_output.find("struct request_contract_traits<generated_secondary_api::users_health_request> : "
-	                                "warp::http::request_fields<"),
-	          std::string::npos);
-	EXPECT_EQ(primary_output.find("struct request_contract_traits<generated_primary_api::users_health_request> : "
-	                              "users_health_request_contract {};"),
-	          std::string::npos);
-	EXPECT_EQ(secondary_output.find("struct request_contract_traits<generated_secondary_api::users_health_request> : "
-	                                "users_health_request_contract {};"),
-	          std::string::npos);
-	EXPECT_EQ(primary_output.find("struct request_contract_traits<generated_primary_api::users_health_request> : "
-	                              "generated_primary_api::users_health_request_contract {};"),
-	          std::string::npos);
-	EXPECT_EQ(secondary_output.find("struct request_contract_traits<generated_secondary_api::users_health_request> : "
-	                                "generated_secondary_api::users_health_request_contract {};"),
+	EXPECT_NE(secondary_output.find("using users_health_request_contract = "
+	                                "warp::http::request_fields<generated_secondary_api::users_health_request>;"),
 	          std::string::npos);
 	EXPECT_EQ(primary_output.find("struct users_health_request_validator {"), std::string::npos);
 	EXPECT_EQ(secondary_output.find("struct users_health_request_validator {"), std::string::npos);
-	EXPECT_EQ(primary_output.find("using users_health_request_contract ="), std::string::npos);
-	EXPECT_EQ(secondary_output.find("using users_health_request_contract ="), std::string::npos);
 }
 
 TEST(ResourceEmitterTest, EmitsQueryRouteSpecsForOverlappingGeneratedRoutes) {
@@ -403,7 +362,7 @@ resources:
 }
 
 TEST(ResourceEmitterTest, ValidatedRequestContractRunsPostBindingChecksWithWireNames) {
-	warp::request valid_request(boost::beast::http::verb::get, "/reports", 11);
+	warp::http::request valid_request(boost::beast::http::verb::get, "/reports", 11);
 	valid_request.set("x-trace-id", "abc");
 
 	auto valid_result = validation_test_contract::parse(valid_request);
@@ -411,7 +370,7 @@ TEST(ResourceEmitterTest, ValidatedRequestContractRunsPostBindingChecksWithWireN
 	EXPECT_FALSE(valid_result.value().limit.has_value());
 	EXPECT_EQ(valid_result.value().trace_id, "abc");
 
-	warp::request invalid_query_request(boost::beast::http::verb::get, "/reports?limit=0", 11);
+	warp::http::request invalid_query_request(boost::beast::http::verb::get, "/reports?limit=0", 11);
 	invalid_query_request.set("x-trace-id", "abcdef");
 
 	auto invalid_query_result = validation_test_contract::parse(invalid_query_request);
@@ -419,7 +378,7 @@ TEST(ResourceEmitterTest, ValidatedRequestContractRunsPostBindingChecksWithWireN
 	EXPECT_EQ(invalid_query_result.error().code, "constraint_violation");
 	EXPECT_EQ(invalid_query_result.error().message, "invalid query parameter 'limit': must be >= 1");
 
-	warp::request invalid_header_request(boost::beast::http::verb::get, "/reports", 11);
+	warp::http::request invalid_header_request(boost::beast::http::verb::get, "/reports", 11);
 	invalid_header_request.set("x-trace-id", "ab");
 
 	auto invalid_header_result = validation_test_contract::parse(invalid_header_request);

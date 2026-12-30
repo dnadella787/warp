@@ -415,12 +415,14 @@ struct model_builder {
 			const auto prefix = resource.name + "_" + endpoint.name;
 			endpoint_model.endpoint_spec_name =
 			    reserve_public_type(prefix + "_endpoint_spec", endpoint.span, "endpoint spec");
-			endpoint_model.request_name = reserve_public_type(prefix + "_request", endpoint.span, "request contract");
+			const auto request_name = reserve_public_type(prefix + "_request", endpoint.span, "request type");
+			endpoint_model.request_contract_name =
+			    reserve_public_type(prefix + "_request_contract", endpoint.span, "request contract");
 			endpoint_model.result_name = reserve_public_type(prefix + "_response", endpoint.span, "response contract");
 			endpoint_model.handler_name = handler_symbols.canonical(
 			    endpoint.name, endpoint.name_span.line == 0 ? endpoint.span : endpoint.name_span,
 			    "resource '" + resource.name + "'");
-			endpoint_model.request = build_request_model(endpoint, endpoint_model.request_name, endpoint_model.route);
+			endpoint_model.request = build_request_model(endpoint, request_name, endpoint_model.route);
 			endpoint_model.response = build_response_model(endpoint, endpoint_model.result_name);
 			endpoint_model.query_route = route_analyzer.build_query_route(
 			    endpoint_model.request, reserve_public_type(prefix + "_query_route", endpoint.span, "query route spec"),

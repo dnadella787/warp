@@ -105,23 +105,6 @@ public:
 	}
 };
 
-template <typename Request>
-concept has_generated_request_traits = requires(const warp::http::request &req) {
-	{
-		warp::codegen::request_contract_traits<Request>::parse(req)
-	} -> std::same_as<warp::codegen::parse_result<Request>>;
-};
-
-template <typename Response>
-concept has_generated_response_body_traits = requires(const Response &const_response, Response &&moved_response) {
-	typename warp::codegen::response_contract_traits<Response>::response_type;
-	{ warp::codegen::response_contract_traits<Response>::status_code } -> std::convertible_to<unsigned>;
-	{ warp::codegen::response_contract_traits<Response>::has_body } -> std::convertible_to<bool>;
-	requires warp::codegen::response_contract_traits<Response>::has_body;
-	warp::codegen::response_contract_traits<Response>::body(const_response);
-	warp::codegen::response_contract_traits<Response>::body(std::move(moved_response));
-};
-
 template <typename Service>
 concept generated_routes_registrable =
     requires(std::shared_ptr<Service> service, warp::server::server_builder &builder) {
@@ -129,23 +112,16 @@ concept generated_routes_registrable =
 	    { generated::reports_api_routes<Service> {service}.register_routes(builder) } -> std::same_as<void>;
     };
 
-static_assert(has_generated_request_traits<generated::reports_fetch_report_request>);
-static_assert(has_generated_request_traits<generated::reports_fetch_report_summary_request>);
-static_assert(has_generated_request_traits<generated::reports_fetch_report_projection_request>);
-static_assert(has_generated_request_traits<generated::reports_fetch_report_summary_projection_request>);
-static_assert(has_generated_response_body_traits<generated::reports_fetch_report_response>);
-static_assert(has_generated_response_body_traits<generated::reports_fetch_report_summary_response>);
-static_assert(
-    std::same_as<decltype(warp::codegen::response_contract_traits<generated::reports_fetch_report_response>::body(
-                     std::declval<const generated::reports_fetch_report_response &>())),
-                 const generated::reports_fetch_report_response_body &>);
-static_assert(
-    std::same_as<decltype(warp::codegen::response_contract_traits<generated::reports_fetch_report_response>::body(
-                     std::declval<generated::reports_fetch_report_response &&>())),
-                 generated::reports_fetch_report_response_body &&>);
-static_assert(std::same_as<
-              decltype(warp::codegen::to_http_response(std::declval<generated::reports_fetch_report_response>(), 11)),
-              warp::response>);
+static_assert(warp::http::endpoint_spec<generated::reports_fetch_report_endpoint_spec>);
+static_assert(warp::http::endpoint_spec<generated::reports_fetch_report_summary_endpoint_spec>);
+static_assert(warp::http::endpoint_spec<generated::reports_fetch_report_projection_endpoint_spec>);
+static_assert(warp::http::endpoint_spec<generated::reports_fetch_report_summary_projection_endpoint_spec>);
+using output = generated::reports_fetch_report_endpoint_spec::response_contract_type;
+static_assert(output::has_body);
+static_assert(std::same_as<decltype(output::body(std::declval<const generated::reports_fetch_report_response &>())),
+                           const generated::reports_fetch_report_response_body &>);
+static_assert(std::same_as<decltype(output::body(std::declval<generated::reports_fetch_report_response &&>())),
+                           generated::reports_fetch_report_response_body &&>);
 static_assert(warp::http::deterministic_route_definitions<fallback_route, summary_route, projection_route,
                                                           summary_projection_route>());
 static_assert(warp::http::deterministic_route_definitions<exact_mode_route, broad_mode_route>());

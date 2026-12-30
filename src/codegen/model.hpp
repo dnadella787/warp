@@ -104,7 +104,7 @@ struct endpoint_model {
 	std::string resource_name;
 	std::string endpoint_name;
 	std::string endpoint_spec_name;
-	std::string request_name;
+	std::string request_contract_name;
 	std::string result_name;
 	std::string handler_name;
 	http_method method {http_method::get};
