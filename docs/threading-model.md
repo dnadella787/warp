@@ -67,6 +67,21 @@ Shared behavior across both session implementations:
 - responses are buffered and written strictly in request order
 - once `Connection: close` is observed, Warp stops accepting new requests on that connection and drains what is already accepted
 
+### Request parsing failures
+
+Both sessions stop reading on a framing error. If the connection is still writable, the
+[request error policy](../src/server/session/policy/request_error.hpp) supplies an empty final response.
+Malformed request lines, fields, framing and chunks receive 400. Exceeding the 10,000-byte body
+limit receives 413, and exceeding Beast's header limit receives 431.
+
+The response waits behind earlier requests in the normal write queue. An earlier close takes
+precedence. Otherwise Warp closes after writing the error and ignores any trailing bytes.
+Parsing failures bypass routing, typed binding, handlers and interceptors. A complete request
+that fails application validation can still use keep-alive.
+
+Peer EOF, including EOF partway through a request, allows earlier responses to drain without
+adding an HTTP error. Cancellation, timeouts and transport failures never generate an HTTP response.
+
 ### Callback Session
 
 The callback session uses explicit state flags and completion handlers.

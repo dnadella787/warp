@@ -1,4 +1,5 @@
 #include "coroutine_http_session.hpp"
+#include "policy/request_error.hpp"
 
 #include <boost/asio/co_spawn.hpp>
 #include <boost/asio/detached.hpp>
@@ -50,27 +51,32 @@ boost::asio::awaitable<void> coroutine_http_session<Transport>::read_loop() {
 		co_await beast::http::async_read(stream_, buffer_, *parser_,
 		                                 boost::asio::redirect_error(boost::asio::use_awaitable, ec));
 
-		if (ec == beast::http::error::end_of_stream) {
-			stop_reading_ = true;
-			if (outstanding_requests_ == 0)
-				graceful_shutdown();
-			co_return;
-		}
-		if (Transport::should_treat_read_error_as_eof(ec)) {
-			stop_reading_ = true;
-			if (outstanding_requests_ == 0)
-				graceful_shutdown();
-			co_return;
-		}
-
-		if (ec) {
-			logger_.error("error in coroutine_http_session during read_loop: {}", ec.message());
-			abort_transport();
-			co_return;
-		}
-
+		// An earlier handler may have committed a close while this read was in flight.
 		if (shutdown_started_ || stop_reading_) {
 			parser_.reset();
+			co_return;
+		}
+
+		if (!ec && invalid_transfer_encoding(*parser_))
+			ec = beast::http::error::bad_transfer_encoding;
+
+		if (ec) {
+			stop_reading_ = true;
+			const auto version = parser_->get().version();
+			parser_.reset(); // Release partial headers and body while earlier responses drain.
+			if (ec == beast::http::error::end_of_stream || ec == beast::http::error::partial_message ||
+			    Transport::should_treat_read_error_as_eof(ec)) {
+				if (outstanding_requests_ == 0)
+					graceful_shutdown();
+			} else if (auto error = request_error_response(ec, version)) {
+				// Reserve a write slot without creating an application request context.
+				pending_responses_.emplace(next_request_sequence_++, std::move(*error));
+				++outstanding_requests_;
+				notify_write_loop();
+			} else {
+				logger_.error("error in coroutine_http_session during read_loop: {}", ec.message());
+				abort_transport();
+			}
 			co_return;
 		}
 

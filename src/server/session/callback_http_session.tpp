@@ -1,7 +1,9 @@
 #include <boost/asio/co_spawn.hpp>
 #include <boost/beast/http.hpp>
+#include <cassert>
 
 #include "callback_http_session.hpp"
+#include "policy/request_error.hpp"
 
 namespace beast = boost::beast;   // from <boost/beast.hpp>
 
@@ -67,29 +69,35 @@ void callback_http_session<Transport>::do_read() {
 template <warp_session_transport Transport>
 void callback_http_session<Transport>::on_read(beast::error_code ec, std::size_t) {
 	read_in_progress_ = false;
-	// client isn't sending data but we can write back
-	// note that for 
-	if (ec == beast::http::error::end_of_stream || Transport::should_treat_read_error_as_eof(ec)) {
-		stop_reading_ = true;
-		// already done writing so gracefully shutdown
-		if (outstanding_requests_ == 0 && !write_in_progress_)
-			graceful_shutdown();
-		// exit the read loop, if done writing then this ends the session
+	assert(parser_.has_value()); // do_read owns the parser until this completion.
+	// An earlier handler may have committed a close while this read was in flight.
+	if (shutdown_started_ || stop_reading_) {
+		parser_.reset();
 		return;
 	}
 
-	if (ec) {
-		logger_.error("error in callback_http_session during on_read: {}", ec.message());
-		return abort_transport();
-	}
+	if (!ec && invalid_transfer_encoding(*parser_))
+		ec = beast::http::error::bad_transfer_encoding;
 
-	// async_read was canceled after it was started so just exit the read loop instead of letting the now invalid
-	// request have its mapped handler execute and potentially mutate data
-	// (resp 1 closes connection but async_read 2 already kicked off before req 1 handler returned resp 1)
-	// TODO: maybe cancel the outstanding async_read with a forceful shutdown so we can more aggressively shutdown TCP
-	// connections to accept more requests
-	if (stop_reading_ || shutdown_started_)
-		return parser_.reset();
+	if (ec) {
+		stop_reading_ = true;
+		const auto version = parser_->get().version();
+		parser_.reset(); // Release partial headers and body while earlier responses drain.
+		if (ec == beast::http::error::end_of_stream || ec == beast::http::error::partial_message ||
+		    Transport::should_treat_read_error_as_eof(ec)) {
+			if (outstanding_requests_ == 0)
+				graceful_shutdown();
+		} else if (auto error = request_error_response(ec, version)) {
+			// Reserve a write slot without creating an application request context.
+			pending_responses_.emplace(next_request_sequence_++, std::move(*error));
+			++outstanding_requests_;
+			maybe_write();
+		} else {
+			logger_.error("error in callback_http_session during on_read: {}", ec.message());
+			abort_transport();
+		}
+		return;
+	}
 
 	request request {parser_->release()};
 	const std::size_t sequence = next_request_sequence_++;

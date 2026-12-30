@@ -119,6 +119,7 @@ set(warp_http_unit_test_sources
     unit/endpoint_test.cpp
     unit/logger_test.cpp
     unit/request_test.cpp
+    unit/request_error_test.cpp
     unit/response_test.cpp
     unit/registry_test.cpp
     unit/route_runtime_test.cpp

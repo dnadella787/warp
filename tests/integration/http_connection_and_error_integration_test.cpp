@@ -120,6 +120,100 @@ struct throwing_response_interceptor {
 
 } // namespace
 
+TYPED_TEST(HttpConnectionAndErrorIntegrationTest, ParserErrorsCloseWithoutDispatchOrInterception) {
+	auto events = std::make_shared<interceptor_event_log>();
+	support::server_fixture fixture(server::server_builder()
+	                                    .template interceptor<0>(response_recording_interceptor {events, "response"})
+	                                    .get<"/check">([events](const request &) {
+		                                    events->record("handler");
+		                                    return response::ok();
+	                                    }),
+	                                TypeParam {});
+
+	const std::string start = "GET /check HTTP/1.1\r\nHost: localhost\r\n";
+	const auto chunked = start + "Transfer-Encoding: chunked\r\n\r\n";
+	const auto check = [&](const std::string &wire, http::status expected) {
+		SCOPED_TRACE(wire.substr(0, 100));
+		auto client = support::connect_client(fixture.port);
+		support::send_requests(*client, wire);
+		const auto resp = support::read_response(*client);
+		EXPECT_EQ(resp.result(), expected);
+		EXPECT_EQ(resp[http::field::connection], "close");
+		EXPECT_TRUE(resp.body().empty());
+		EXPECT_TRUE(support::next_response_is_eof(*client));
+	};
+	check("G@T /check HTTP/1.1\r\n\r\n", http::status::bad_request);
+	check("GET /check HTTP/1.X\r\n\r\n", http::status::bad_request);
+	check(start + "Bad Header: value\r\n\r\n" + support::make_get_request("/check"), http::status::bad_request);
+	check(start + "Content-Length: 1\r\nContent-Length: 2\r\n\r\n", http::status::bad_request);
+	check(start + "Content-Length: 0\r\nTransfer-Encoding: chunked\r\n\r\n", http::status::bad_request);
+	check(start + "Transfer-Encoding: chunked, gzip\r\n\r\n", http::status::bad_request);
+	check(chunked + "xyz\r\n", http::status::bad_request);
+	check(start + "Content-Length: 10001\r\n\r\n", http::status::payload_too_large);
+	check(chunked + "2711\r\n", http::status::payload_too_large);
+	check(start + "X-Large: " + std::string(8192, 'a') + "\r\n\r\n", http::status::request_header_fields_too_large);
+	EXPECT_TRUE(events->snapshot().empty());
+}
+
+TYPED_TEST(HttpConnectionAndErrorIntegrationTest, ChunkedBodyAtLimitKeepsPipelineUsable) {
+	support::server_fixture fixture(server::server_builder().post<"/upload">([](const request &req) {
+		return response::ok(std::to_string(req.body().size()), "text/plain");
+	}),
+	                                TypeParam {});
+	auto client = support::connect_client(fixture.port);
+	support::send_requests(*client, "POST /upload HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\n\r\n"
+	                                "2710\r\n" +
+	                                    std::string(10000, 'a') + "\r\n0\r\n\r\n" +
+	                                    support::make_get_request("/missing", "close"));
+	const auto first = support::read_response(*client);
+	EXPECT_EQ(first.result(), http::status::ok);
+	EXPECT_EQ(first.body(), "10000");
+	EXPECT_TRUE(first.keep_alive());
+	EXPECT_EQ(support::read_response(*client).result(), http::status::not_found);
+	EXPECT_TRUE(support::next_response_is_eof(*client));
+}
+
+TYPED_TEST(HttpConnectionAndErrorIntegrationTest, ParserErrorWaitsForEarlierResponsesAndRespectsClose) {
+	support::server_fixture fixture(server::server_builder().get<"/slow">([](request req) -> awaitable<response> {
+		auto resp = co_await support::delayed_ok_response(50ms, [] { return "slow"; });
+		resp.keep_alive(!req.query_param("close").has_value());
+		co_return resp;
+	}),
+	                                TypeParam {});
+
+	for (bool close : {false, true}) {
+		auto client = support::connect_client(fixture.port);
+		support::send_requests(*client, support::make_get_request(close ? "/slow?close=1" : "/slow") +
+		                                    support::make_get_request("/missing") +
+		                                    "GET /bad HTTP/1.1\r\nInvalid\r\n\r\n" +
+		                                    support::make_get_request("/slow"));
+		const auto first = support::read_response(*client);
+		EXPECT_EQ(first.body(), "slow");
+		EXPECT_EQ(first.keep_alive(), !close);
+		if (!close) {
+			EXPECT_EQ(support::read_response(*client).result(), http::status::not_found);
+			const auto last = support::read_response(*client);
+			EXPECT_EQ(last.result(), http::status::bad_request);
+			EXPECT_FALSE(last.keep_alive());
+		}
+		EXPECT_TRUE(support::next_response_is_eof(*client));
+	}
+}
+
+TYPED_TEST(HttpConnectionAndErrorIntegrationTest, PeerEofDrainsOnlyCompleteRequests) {
+	support::server_fixture fixture(server::server_builder().get<"/slow">([](request) -> awaitable<response> {
+		co_return co_await support::delayed_ok_response(50ms, [] { return "complete"; });
+	}),
+	                                TypeParam {});
+	for (const auto *tail : {"", "GET /slow HTTP/1.1\r\nHost:", "GET /slow HTTP/1.1\r\nContent-Length: 5\r\n\r\nab"}) {
+		auto client = support::connect_client(fixture.port);
+		support::send_requests(*client, support::make_get_request("/slow") + tail);
+		client->stream.socket().shutdown(asio::ip::tcp::socket::shutdown_send);
+		EXPECT_EQ(support::read_response(*client).body(), "complete");
+		EXPECT_TRUE(support::next_response_is_eof(*client));
+	}
+}
+
 TYPED_TEST(HttpConnectionAndErrorIntegrationTest, ConnectionCloseStopsFollowingPipelinedRequests) {
 	auto after_processed = std::make_shared<std::atomic<int>>(0);
 
