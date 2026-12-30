@@ -323,7 +323,7 @@ See [docs/benchmarking.md](docs/benchmarking.md) for benchmark setup, DB prerequ
 
 ### Roadmap
 
-Follow the [ordered implementation roadmap](docs/roadmap.md) for steps 01–16, their GitHub issues and the HTTP/2 design decision.
+Start with the [C++26 and embedded YAML roadmap](docs/cpp26-roadmap.md) for Linux container builds, reflection and compile-time model creation. Then resume the [ordered implementation roadmap](docs/roadmap.md) for the remaining HTTP, SDK and protocol work.
 
 Additional backlog
 

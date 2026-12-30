@@ -4,7 +4,7 @@ This file is local-only on purpose. It is meant to help future agents onboard qu
 
 ## Ordered implementation roadmap
 
-Read [docs/roadmap.md](docs/roadmap.md) before starting roadmap work. Check the linked GitHub issues for current status and follow steps 01–16 in order unless the user explicitly changes priorities. When asked to pick up the next item, start with the lowest unfinished step.
+Read [docs/cpp26-roadmap.md](docs/cpp26-roadmap.md) and [docs/roadmap.md](docs/roadmap.md) before starting roadmap work. Check the linked GitHub issues for current status. Complete R01–R10 in order before resuming steps 01–16 unless the user explicitly changes priorities. When asked to pick up the next item, start with the lowest unfinished step in the prerequisite roadmap, then the lowest unfinished main step.
 
 Step 12 keeps Boost.Beast internal. Step 16 extends Beast for HTTP/2. Do not add nghttp2 directly, transitively or through a wrapper.
 
@@ -47,7 +47,7 @@ Agents should optimize for both. That means:
 
 ## C++ Bar
 
-Target standard is C++20. Prefer modern C++ that reduces ownership ambiguity and runtime cost:
+Target C++20 through the Linux baseline in R01. R02 upgrades Warp and its consumers to C++26. Prefer modern C++ that reduces ownership ambiguity and runtime cost:
 
 - prefer `std::string_view`, `std::span`, and references for read-only hot-path inputs
 - avoid hidden allocations in request-routing, parsing, and serialization paths

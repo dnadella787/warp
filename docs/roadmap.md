@@ -1,6 +1,8 @@
 # Warp implementation roadmap
 
-Follow steps **01–16 in order** unless the project owner changes priorities. To resume work, check the [GitHub issues in creation order](https://github.com/dnadella787/warp/issues?q=is%3Aissue%20in%3Atitle%20Roadmap%20sort%3Acreated-asc) and start with the lowest unfinished step. Each issue defines its acceptance criteria and verification steps. Use GitHub for current status.
+**Start with the [C++26 and embedded YAML roadmap](cpp26-roadmap.md)** ([tracker #54](https://github.com/dnadella787/warp/issues/54)). Its final step blocks [#39](https://github.com/dnadella787/warp/issues/39), the first unfinished step below. Steps 01, 02 and 11 are already complete.
+
+After R10, follow steps **01–16 in order**, skipping completed work unless the project owner changes priorities. Check the [original GitHub issues](https://github.com/dnadella787/warp/issues?q=is%3Aissue%20in%3Atitle%20Roadmap%20sort%3Acreated-asc) for current status, acceptance criteria and verification.
 
 | Step | Phase | GitHub issue |
 | --- | --- | --- |
@@ -12,12 +14,12 @@ Follow steps **01–16 in order** unless the project owner changes priorities. T
 | 06 | Foundation | [#42 — Carry request context through filters, handlers and logging](https://github.com/dnadella787/warp/issues/42) |
 | 07 | Production operations | [#43 — Serve administrative routes on a separate listener](https://github.com/dnadella787/warp/issues/43) |
 | 08 | Production operations | [#44 — Add liveness, readiness and dependency health checks](https://github.com/dnadella787/warp/issues/44) |
-| 09 | Validation and middleware | [#45 — Validate string request body fields against regex patterns in codegen](https://github.com/dnadella787/warp/issues/45) |
+| 09 | Validation and middleware | [#45 — Validate reflected JSON request fields against regex patterns](https://github.com/dnadella787/warp/issues/45) |
 | 10 | Validation and middleware | [#46 — Match request and response interceptors by path and regex](https://github.com/dnadella787/warp/issues/46) |
 | 11 | Architecture | [#47 — Consolidate HTTP sessions into a single coroutine event loop](https://github.com/dnadella787/warp/issues/47) |
 | 12 | Architecture | [#48 — Remove Boost.Beast types from Warp’s public HTTP interface](https://github.com/dnadella787/warp/issues/48) |
 | 13 | SDK | [#49 — Implement an HTTP/1.1 client for typed endpoints](https://github.com/dnadella787/warp/issues/49) |
-| 14 | SDK | [#50 — Generate a typed client SDK from the YAML API specification](https://github.com/dnadella787/warp/issues/50) |
+| 14 | SDK | [#50 — Expose a typed client SDK from embedded YAML contracts](https://github.com/dnadella787/warp/issues/50) |
 | 15 | Protocol expansion | [#51 — Support WebSocket upgrades over HTTP/1.1 with Boost.Beast](https://github.com/dnadella787/warp/issues/51) |
 | 16 | Protocol expansion | [#52 — Extend Boost.Beast for native HTTP/2 support without nghttp2](https://github.com/dnadella787/warp/issues/52) |
 
