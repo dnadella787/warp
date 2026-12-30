@@ -23,7 +23,7 @@ TEST(GeneratedNestedValidationIntegrationTest, PreservesDoubleBoundsForParameter
 	auto parse = [](std::string threshold, std::string score) {
 		warp::request req(warp::method::post, "/batches?threshold=" + threshold, 11);
 		req.set(http::field::content_type, "application/json");
-		req.body() = R"({"items":[],"score":)" + score + "}";
+		req.body() = R"({"counts":[],"items":[],"score":)" + score + "}";
 		return contract::parse(req);
 	};
 	EXPECT_TRUE(parse("0.12345671", "0.12345679").has_value());
@@ -34,8 +34,52 @@ TEST(GeneratedNestedValidationIntegrationTest, PreservesDoubleBoundsForParameter
 	EXPECT_FALSE(parse("0.12345675", "0.12345680").has_value());
 }
 
+TEST(GeneratedNestedValidationIntegrationTest, ValidatesTopLevelNestedArraysBeforeInvokingHandler) {
+	using endpoint = generated::batches_import_rows_endpoint_spec;
+	int calls = 0;
+	auto handler = endpoint::bind([&](endpoint::request_type) {
+		++calls;
+		return endpoint::response_type {};
+	});
+	warp::request req(warp::method::post, "/rows", 11);
+	req.set(http::field::content_type, "application/json");
+	req.body() = R"([[],[{"count":2},{"count":0}]])";
+	const auto response = handler(req);
+	EXPECT_EQ(calls, 0);
+	ASSERT_EQ(response.result(), http::status::bad_request);
+	const auto body = boost::json::parse(response.body()).as_object();
+	EXPECT_EQ(body.at("code").as_string(), "constraint_violation");
+	EXPECT_EQ(body.at("error").as_string(), "invalid JSON body field '[1][1].count': must be >= 1");
+}
+
+TEST(GeneratedNestedValidationIntegrationTest, ValidatesOptionalArrayAfterRequiredArrayAndParameters) {
+	using contract = generated::batches_create_batch_endpoint_spec::request_contract_type;
+	warp::request req(warp::method::post, "/batches", 11);
+	req.set(http::field::content_type, "application/json");
+	req.body() = R"({"counts":[],"items":[]})";
+	EXPECT_TRUE(contract::parse(req).has_value());
+	req.body() =
+	    R"({"counts":[],"items":[],"extras":[{"profile":{"display-name":"Ada"}},{"profile":{"display-name":"A"}}]})";
+	auto parsed = contract::parse(req);
+	ASSERT_FALSE(parsed.has_value());
+	EXPECT_EQ(parsed.error().message, "invalid JSON body field 'extras[1].profile.display-name': length must be >= 3");
+	req.body() = R"({"items":[],"counts":[{"count":11}],"extras":[{"profile":{"display-name":"A"}}]})";
+	parsed = contract::parse(req);
+	ASSERT_FALSE(parsed.has_value());
+	EXPECT_EQ(parsed.error().message, "invalid JSON body field 'counts[0].count': must be <= 10");
+	req.target("/batches?threshold=0");
+	req.refresh_target_metadata();
+	parsed = contract::parse(req);
+	ASSERT_FALSE(parsed.has_value());
+	EXPECT_TRUE(parsed.error().message.starts_with("invalid query parameter 'threshold'"));
+}
+
 class generated_nested_validation_resource {
 public:
+	generated::batches_import_rows_response import_rows(generated::batches_import_rows_request) {
+		return {};
+	}
+
 	generated::batches_create_batch_response create_batch(generated::batches_create_batch_request) {
 		generated::batches_create_batch_response response;
 		response.body.accepted = true;
@@ -58,7 +102,7 @@ TEST(GeneratedNestedValidationIntegrationTest, ReportsNestedArrayObjectValidatio
 	}
 
 	auto client = support::connect_client(fixture->port);
-	const std::string request_body = R"({"items":[{"name":"x"}]})";
+	const std::string request_body = R"({"counts":[],"items":[{"name":"x"}]})";
 	const std::string payload = "POST /batches HTTP/1.1\r\n"
 	                            "Host: 127.0.0.1\r\n"
 	                            "Connection: close\r\n"

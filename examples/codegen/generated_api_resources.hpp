@@ -5,44 +5,23 @@
 
 namespace generated_api::codegen_detail {
 
-struct users_create_user_request_body_validator {
-	static std::optional<warp::http::binding_error> validate(const generated_api::users_create_user_request_body &value,
-	                                                         std::string_view field_path_prefix = {}) {
-		if (auto error = warp::http::validate_min_length("JSON body field", "name", value.name, 3, field_path_prefix);
-		    error.has_value()) {
-			return error;
-		}
-		if (value.nickname.has_value()) {
-			if (auto error = warp::http::validate_max_length("JSON body field", "nickname", *value.nickname, 5,
-			                                                 field_path_prefix);
-			    error.has_value()) {
-				return error;
-			}
-		}
-		return std::nullopt;
-	}
-};
-
 struct users_create_user_request_validator {
 	using request_type = generated_api::users_create_user_request;
 
 	static std::optional<warp::http::binding_error> validate(const request_type &value) {
-		if (auto error = warp::http::validate_min_length("path parameter", "user_id", value.user_id, 3);
-		    error.has_value()) {
+		if (auto error = warp::http::validate_min_length("path parameter", "user_id", value.user_id, 3)) {
 			return error;
 		}
-		if (value.filter.has_value()) {
-			if (auto error = warp::http::validate_min_length("query parameter", "filter", *value.filter, 2);
-			    error.has_value()) {
+		if (value.filter) {
+			if (auto error = warp::http::validate_min_length("query parameter", "filter", *value.filter, 2)) {
 				return error;
 			}
 		}
-		if (auto error = warp::http::validate_min_length("header", "x-trace-id", value.x_trace_id, 3);
-		    error.has_value()) {
+		if (auto error = warp::http::validate_min_length("header", "x-trace-id", value.x_trace_id, 3)) {
 			return error;
 		}
-		if (auto error = users_create_user_request_body_validator::validate(value.body); error.has_value()) {
-			return error;
+		if (auto error = warp::validate(value.body)) {
+			return warp::http::json_binding_error(*error);
 		}
 		return std::nullopt;
 	}

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "warp/http/detail/type_traits.hpp"
+#include "warp/validation.hpp"
 #include "warp/http/http.hpp"
 #include "warp/http/response_builder.hpp"
 #include "warp/server/router/route_fixed_string.hpp"
@@ -29,19 +30,6 @@
 
 namespace warp::http {
 
-inline std::string append_validation_path(std::string_view prefix, std::string_view field_name) {
-	if (prefix.empty()) {
-		return std::string(field_name);
-	}
-
-	std::string path;
-	path.reserve(prefix.size() + 1 + field_name.size());
-	path.append(prefix);
-	path.push_back('.');
-	path.append(field_name);
-	return path;
-}
-
 namespace detail {
 
 template <typename T>
@@ -64,21 +52,10 @@ inline binding_error make_unsupported_media_type(std::string code, std::string m
 	                      .message = std::move(message)};
 }
 
-inline binding_error make_validation_error(std::string_view location_name, std::string_view field_name,
-                                           std::string message, std::string_view field_path_prefix = {}) {
-	return make_bad_request("constraint_violation", "invalid " + std::string(location_name) + " '" +
-	                                                    append_validation_path(field_path_prefix, field_name) +
-	                                                    "': " + std::move(message));
-}
-
-template <typename T>
-concept validated_numeric_type =
-    (std::integral<std::remove_cvref_t<T>> || std::floating_point<std::remove_cvref_t<T>>) &&
-    !std::same_as<std::remove_cvref_t<T>, bool>;
-
-template <validated_numeric_type T>
-std::string format_validation_number(T value) {
-	return std::to_string(value);
+inline binding_error make_validation_error(std::string_view location, std::string_view field,
+                                           std::string_view message) {
+	return make_bad_request("constraint_violation", "invalid " + std::string(location) + " '" + std::string(field) +
+	                                                    "': " + std::string(message));
 }
 
 } // namespace detail
@@ -392,68 +369,45 @@ parse_result<T> json_body(const request &req) {
 	}
 }
 
-inline std::string append_validation_index(std::string_view prefix, std::size_t index) {
-	std::string path;
-	path.reserve(prefix.size() + 2 + 20);
-	path.append(prefix);
-	path.push_back('[');
-	path.append(std::to_string(index));
-	path.push_back(']');
-	return path;
+inline binding_error json_binding_error(const validation_error &error) {
+	return detail::make_validation_error("JSON body field", error.field_path, error.message);
 }
 
-inline std::optional<binding_error> validate_min_length(std::string_view location_name, std::string_view field_name,
-                                                        std::string_view value, std::size_t min_length,
-                                                        std::string_view field_path_prefix = {}) {
-	if (value.size() >= min_length) {
-		return std::nullopt;
+inline std::optional<binding_error> validate_min_length(std::string_view location, std::string_view field,
+                                                        std::string_view value, std::size_t limit) {
+	if (auto message = warp::detail::check_min(value.size(), limit, "length ")) {
+		return detail::make_validation_error(location, field, *message);
 	}
-	return detail::make_validation_error(location_name, field_name, "length must be >= " + std::to_string(min_length),
-	                                     field_path_prefix);
+	return std::nullopt;
 }
 
-inline std::optional<binding_error> validate_max_length(std::string_view location_name, std::string_view field_name,
-                                                        std::string_view value, std::size_t max_length,
-                                                        std::string_view field_path_prefix = {}) {
-	if (value.size() <= max_length) {
-		return std::nullopt;
+inline std::optional<binding_error> validate_max_length(std::string_view location, std::string_view field,
+                                                        std::string_view value, std::size_t limit) {
+	if (auto message = warp::detail::check_max(value.size(), limit, "length ")) {
+		return detail::make_validation_error(location, field, *message);
 	}
-	return detail::make_validation_error(location_name, field_name, "length must be <= " + std::to_string(max_length),
-	                                     field_path_prefix);
+	return std::nullopt;
 }
 
-template <detail::validated_numeric_type Value, detail::validated_numeric_type Limit>
-std::optional<binding_error> validate_min_value(std::string_view location_name, std::string_view field_name,
-                                                Value value, Limit min_value, std::string_view field_path_prefix = {}) {
-	using common_type = std::common_type_t<Value, Limit>;
-	if (static_cast<common_type>(value) >= static_cast<common_type>(min_value)) {
-		return std::nullopt;
+template <warp::detail::validated_numeric_type Value, warp::detail::validated_numeric_type Limit>
+std::optional<binding_error> validate_min_value(std::string_view location, std::string_view field, Value value,
+                                                Limit limit) {
+	if (auto message = warp::detail::check_min(value, limit)) {
+		return detail::make_validation_error(location, field, *message);
 	}
-	return detail::make_validation_error(
-	    location_name, field_name, "must be >= " + detail::format_validation_number(min_value), field_path_prefix);
+	return std::nullopt;
 }
 
-template <detail::validated_numeric_type Value, detail::validated_numeric_type Limit>
-std::optional<binding_error> validate_max_value(std::string_view location_name, std::string_view field_name,
-                                                Value value, Limit max_value, std::string_view field_path_prefix = {}) {
-	using common_type = std::common_type_t<Value, Limit>;
-	if (static_cast<common_type>(value) <= static_cast<common_type>(max_value)) {
-		return std::nullopt;
+template <warp::detail::validated_numeric_type Value, warp::detail::validated_numeric_type Limit>
+std::optional<binding_error> validate_max_value(std::string_view location, std::string_view field, Value value,
+                                                Limit limit) {
+	if (auto message = warp::detail::check_max(value, limit)) {
+		return detail::make_validation_error(location, field, *message);
 	}
-	return detail::make_validation_error(
-	    location_name, field_name, "must be <= " + detail::format_validation_number(max_value), field_path_prefix);
+	return std::nullopt;
 }
 
 namespace detail {
-
-template <typename MemberPtr>
-struct binding_member_object_pointer_traits;
-
-template <typename Class, typename Value>
-struct binding_member_object_pointer_traits<Value Class::*> {
-	using class_type = Class;
-	using value_type = std::remove_cv_t<Value>;
-};
 
 template <typename Class, typename Value, auto Setter>
 struct member_setter {
@@ -474,7 +428,7 @@ using deduced_member_setter = member_setter<typename member_function_traits<decl
 
 template <auto Member>
 struct deduced_member_accessor {
-	using traits = binding_member_object_pointer_traits<decltype(Member)>;
+	using traits = warp::detail::member_object_pointer_traits<decltype(Member)>;
 	using class_type = typename traits::class_type;
 	using value_type = typename traits::value_type;
 
@@ -492,7 +446,7 @@ struct path_binding {
 	using request_type = Accessor::class_type;
 	using value_type = Accessor::value_type;
 
-	static_assert(!detail::optional_value_traits<value_type>::is_optional,
+	static_assert(!warp::detail::optional_value_traits<value_type>::is_optional,
 	              "path bindings must target a non-optional member");
 
 	static parse_result<value_type> parse(const request &req) {
@@ -512,10 +466,10 @@ template <typename Accessor, fixed_string Name>
 struct query_binding {
 	using request_type = typename Accessor::class_type;
 	using value_type = typename Accessor::value_type;
-	using scalar_type = typename detail::optional_value_traits<value_type>::value_type;
+	using scalar_type = typename warp::detail::optional_value_traits<value_type>::value_type;
 
 	static parse_result<value_type> parse(const request &req) {
-		if constexpr (detail::optional_value_traits<value_type>::is_optional) {
+		if constexpr (warp::detail::optional_value_traits<value_type>::is_optional) {
 			return optional_query_param<scalar_type>(req, Name.view());
 		} else {
 			return required_query_param<value_type>(req, Name.view());
@@ -523,7 +477,7 @@ struct query_binding {
 	}
 
 	static parse_result<value_type> parse_unchecked(const request &req) {
-		if constexpr (detail::optional_value_traits<value_type>::is_optional) {
+		if constexpr (warp::detail::optional_value_traits<value_type>::is_optional) {
 			return detail::optional_query_param_unchecked<scalar_type>(req, Name.view());
 		} else {
 			return detail::required_query_param_unchecked<value_type>(req, Name.view());
@@ -539,10 +493,10 @@ template <typename Accessor, fixed_string Name>
 struct header_binding {
 	using request_type = typename Accessor::class_type;
 	using value_type = typename Accessor::value_type;
-	using scalar_type = typename detail::optional_value_traits<value_type>::value_type;
+	using scalar_type = typename warp::detail::optional_value_traits<value_type>::value_type;
 
 	static parse_result<value_type> parse(const request &req) {
-		if constexpr (detail::optional_value_traits<value_type>::is_optional) {
+		if constexpr (warp::detail::optional_value_traits<value_type>::is_optional) {
 			return optional_header_param<scalar_type>(req, Name.view());
 		} else {
 			return required_header_param<value_type>(req, Name.view());
@@ -559,7 +513,7 @@ struct json_body_binding {
 	using request_type = typename Accessor::class_type;
 	using value_type = typename Accessor::value_type;
 
-	static_assert(!detail::optional_value_traits<value_type>::is_optional,
+	static_assert(!warp::detail::optional_value_traits<value_type>::is_optional,
 	              "JSON body bindings must target a non-optional member");
 
 	static parse_result<value_type> parse(const request &req) {

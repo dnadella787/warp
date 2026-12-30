@@ -29,6 +29,26 @@ resources:
                     - name: name
                       type: string
                       min_length: 3
+              - name: counts
+                type: array
+                items:
+                  type: object
+                  fields:
+                    - name: count
+                      type: int64
+                      max: 10
+              - name: extras
+                type: array
+                required: false
+                items:
+                  type: object
+                  fields:
+                    - name: profile
+                      type: object
+                      fields:
+                        - name: display-name
+                          type: string
+                          min_length: 3
         response:
           status: 201
           body:
@@ -36,3 +56,19 @@ resources:
             fields:
               - name: accepted
                 type: bool
+      - name: import_rows
+        method: POST
+        path: /rows
+        request:
+          body:
+            type: array
+            items:
+              type: array
+              items:
+                type: object
+                fields:
+                  - name: count
+                    type: int64
+                    min: 1
+        response:
+          status: 204

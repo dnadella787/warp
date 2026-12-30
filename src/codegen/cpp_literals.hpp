@@ -1,10 +1,13 @@
 #pragma once
 
+#include "codegen/spec_model.hpp"
+
 #include <charconv>
 #include <concepts>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <variant>
 
 namespace warp::codegen {
 
@@ -65,6 +68,10 @@ inline std::string numeric_literal(double value) {
 		literal += ".0";
 	}
 	return literal;
+}
+
+inline std::string numeric_literal(const numeric_validation_value &value) {
+	return std::visit([](auto number) { return numeric_literal(number); }, value);
 }
 
 } // namespace warp::codegen

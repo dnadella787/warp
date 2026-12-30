@@ -218,30 +218,6 @@ struct model_builder {
 	detail::validation_rule_normalizer validation_normalizer;
 	detail::query_route_analyzer route_analyzer;
 
-	[[nodiscard]] std::string cpp_type_name(const schema_type &type) const {
-		switch (type.type) {
-		case schema_type::kind::string_value:
-			return "std::string";
-		case schema_type::kind::int64_value:
-			return "std::int64_t";
-		case schema_type::kind::double_value:
-			return "double";
-		case schema_type::kind::bool_value:
-			return "bool";
-		case schema_type::kind::object_value:
-			if (type.object_name.empty()) {
-				throw std::invalid_argument("object schema reference must include a type name");
-			}
-			return type.object_name;
-		case schema_type::kind::array_value:
-			if (!type.element_type) {
-				throw std::invalid_argument("array schema is missing an element type");
-			}
-			return "std::vector<" + cpp_type_name(*type.element_type) + ">";
-		}
-		throw std::invalid_argument("unsupported schema type");
-	}
-
 	[[nodiscard]] std::string reserve_public_type(std::string_view raw_name, source_span span,
 	                                              std::string_view description) {
 		return global_symbols.reserve(raw_name, span, description);
@@ -312,7 +288,7 @@ struct model_builder {
 			    .member_name = member_symbols.canonical(field.name, field.span, "schema '" + object.name + "'"),
 			    .type = normalize_schema_type(*field.value, object.name + "_" + field.name),
 			    .required = field.required,
-			    .validation = std::move(field_validation),
+			    .validation = field_validation,
 			});
 		}
 
@@ -381,8 +357,7 @@ struct model_builder {
 		}
 
 		if (endpoint.request.body.has_value()) {
-			request.body_type_name =
-			    cpp_type_name(normalize_schema_type(*endpoint.request.body, request_name + "_body"));
+			request.body_type = normalize_schema_type(*endpoint.request.body, request_name + "_body");
 		}
 		return request;
 	}
@@ -406,8 +381,7 @@ struct model_builder {
 		}
 
 		if (endpoint.response.body.has_value()) {
-			response.body_type_name =
-			    cpp_type_name(normalize_schema_type(*endpoint.response.body, response_name + "_body"));
+			response.body_type = normalize_schema_type(*endpoint.response.body, response_name + "_body");
 		}
 		return response;
 	}
@@ -476,6 +450,15 @@ struct model_builder {
 
 bool validation_rules::empty() const noexcept {
 	return !min.has_value() && !max.has_value() && !min_length.has_value() && !max_length.has_value();
+}
+
+const object_schema_model *api_model::find_schema(std::string_view name) const {
+	for (const auto &schema : schemas) {
+		if (schema.name == name) {
+			return &schema;
+		}
+	}
+	return nullptr;
 }
 
 schema_type::schema_type(const schema_type &other) : type(other.type), object_name(other.object_name) {

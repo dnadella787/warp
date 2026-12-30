@@ -7,9 +7,7 @@
 #include <set>
 #include <string>
 #include <string_view>
-#include <type_traits>
 #include <utility>
-#include <variant>
 #include <vector>
 
 namespace warp::codegen {
@@ -53,38 +51,35 @@ std::string field_cpp_type(const schema_type &type, bool required) {
 struct generated_field {
 	std::string type_name;
 	std::string member_name;
-	std::optional<std::string> json_name;
 };
 
 std::vector<generated_field> schema_fields(const object_schema_model &schema) {
 	std::vector<generated_field> fields;
 	fields.reserve(schema.fields.size());
 	for (const auto &field : schema.fields) {
-		fields.push_back({.type_name = field_cpp_type(field.type, field.required),
-		                  .member_name = field.member_name,
-		                  .json_name = field.json_name});
+		fields.push_back({.type_name = field_cpp_type(field.type, field.required), .member_name = field.member_name});
 	}
 	return fields;
 }
 
 std::vector<generated_field> request_fields(const endpoint_model &endpoint) {
 	std::vector<generated_field> fields;
-	fields.reserve(endpoint.request.parameters.size() + (endpoint.request.body_type_name.has_value() ? 1U : 0U));
+	fields.reserve(endpoint.request.parameters.size() + (endpoint.request.body_type.has_value() ? 1U : 0U));
 	for (const auto &parameter : endpoint.request.parameters) {
 		fields.push_back(
 		    {.type_name = field_cpp_type(parameter.type, parameter.required), .member_name = parameter.member_name});
 	}
-	if (endpoint.request.body_type_name.has_value()) {
-		fields.push_back({.type_name = *endpoint.request.body_type_name, .member_name = "body"});
+	if (endpoint.request.body_type.has_value()) {
+		fields.push_back({.type_name = cpp_type(*endpoint.request.body_type), .member_name = "body"});
 	}
 	return fields;
 }
 
 std::vector<generated_field> response_fields(const endpoint_model &endpoint) {
-	if (!endpoint.response.body_type_name.has_value()) {
+	if (!endpoint.response.body_type.has_value()) {
 		return {};
 	}
-	return {{.type_name = *endpoint.response.body_type_name, .member_name = "body"}};
+	return {{.type_name = cpp_type(*endpoint.response.body_type), .member_name = "body"}};
 }
 
 void emit_data_class(std::string &output, const std::string &name, const std::vector<generated_field> &fields,
@@ -100,99 +95,28 @@ void emit_data_class(std::string &output, const std::string &name, const std::ve
 	append_line(output);
 }
 
-template <typename T>
-std::optional<std::string> optional_literal(const std::optional<T> &value) {
-	if (!value.has_value()) {
-		return std::nullopt;
-	}
-	return numeric_literal(*value);
-}
-
-std::optional<std::string> optional_numeric_literal(const std::optional<numeric_validation_value> &value) {
-	if (!value.has_value()) {
-		return std::nullopt;
-	}
-	return std::visit([](const auto &numeric) { return numeric_literal(numeric); }, *value);
-}
-
-std::string validation_argument(const schema_type &type, const validation_rules &validation) {
-	switch (type.type) {
-	case schema_type::kind::string_value: {
-		const auto min_length = optional_literal(validation.min_length);
-		const auto max_length = optional_literal(validation.max_length);
-		if (!min_length.has_value() && !max_length.has_value()) {
-			return {};
-		}
-
-		std::string output = ", json_field_validation<std::string>{";
-		bool needs_separator = false;
-		if (min_length.has_value()) {
-			output.append(".min_length = " + *min_length);
-			needs_separator = true;
-		}
-		if (max_length.has_value()) {
-			if (needs_separator) {
-				output.append(", ");
-			}
-			output.append(".max_length = " + *max_length);
-		}
-		output.push_back('}');
-		return output;
-	}
-	case schema_type::kind::int64_value: {
-		const auto min = optional_numeric_literal(validation.min);
-		const auto max = optional_numeric_literal(validation.max);
-		if (!min.has_value() && !max.has_value()) {
-			return {};
-		}
-
-		std::string output = ", json_field_validation<std::int64_t>{";
-		bool needs_separator = false;
-		if (min.has_value()) {
-			output.append(".min = " + *min);
-			needs_separator = true;
-		}
-		if (max.has_value()) {
-			if (needs_separator) {
-				output.append(", ");
-			}
-			output.append(".max = " + *max);
-		}
-		output.push_back('}');
-		return output;
-	}
-	case schema_type::kind::double_value: {
-		const auto min = optional_numeric_literal(validation.min);
-		const auto max = optional_numeric_literal(validation.max);
-		if (!min.has_value() && !max.has_value()) {
-			return {};
-		}
-
-		std::string output = ", json_field_validation<double>{";
-		bool needs_separator = false;
-		if (min.has_value()) {
-			output.append(".min = " + *min);
-			needs_separator = true;
-		}
-		if (max.has_value()) {
-			if (needs_separator) {
-				output.append(", ");
-			}
-			output.append(".max = " + *max);
-		}
-		output.push_back('}');
-		return output;
-	}
-	case schema_type::kind::bool_value:
-	case schema_type::kind::object_value:
-	case schema_type::kind::array_value:
+std::string validation_argument(const schema_type &type, const validation_rules &rules) {
+	if (rules.empty()) {
 		return {};
 	}
-	throw std::invalid_argument("unsupported schema type");
+	std::string output = ", json_field_validation<" + cpp_type(type) + ">{";
+	auto append = [&](std::string_view name, const auto &limit) {
+		if (limit) {
+			if (output.back() != '{') {
+				output += ", ";
+			}
+			output += "." + std::string(name) + " = " + numeric_literal(*limit);
+		}
+	};
+	append("min_length", rules.min_length);
+	append("max_length", rules.max_length);
+	append("min", rules.min);
+	append("max", rules.max);
+	return output + "}";
 }
 
 void emit_json_contract_specialization(std::string &output, std::string_view cpp_namespace,
-                                       const object_schema_model &schema, const std::vector<generated_field> &fields) {
+                                       const object_schema_model &schema) {
 	const auto qualified_name = std::string(cpp_namespace) + "::" + schema.name;
 	append_line(output, "template <>");
 	append_line(output, "struct json_object_contract<" + qualified_name + "> {");
@@ -200,10 +124,9 @@ void emit_json_contract_specialization(std::string &output, std::string_view cpp
 	append_line(output, "\tstatic constexpr auto fields = std::make_tuple(");
 	for (std::size_t i = 0; i < schema.fields.size(); ++i) {
 		const auto &field = schema.fields[i];
-		const auto &generated = fields[i];
 		const auto helper_name = field.required ? "make_required_json_field" : "make_optional_json_field";
 		append_line(output, "\t\t" + std::string(helper_name) + "(" + cpp_string_literal(field.json_name) + ",");
-		append_line(output, "\t\t\t&" + qualified_name + "::" + generated.member_name +
+		append_line(output, "\t\t\t&" + qualified_name + "::" + field.member_name +
 		                        validation_argument(field.type, field.validation) + ")" +
 		                        (i + 1U == schema.fields.size() ? "" : ","));
 	}
@@ -214,18 +137,8 @@ void emit_json_contract_specialization(std::string &output, std::string_view cpp
 
 void emit_object_schema(std::string &output, std::string &contract_output, std::string_view cpp_namespace,
                         const object_schema_model &schema) {
-	const auto fields = schema_fields(schema);
-	emit_data_class(output, schema.name, fields);
-	emit_json_contract_specialization(contract_output, cpp_namespace, schema, fields);
-}
-
-const object_schema_model *find_schema(const api_model &model, const std::string &name) {
-	for (const auto &schema : model.schemas) {
-		if (schema.name == name) {
-			return &schema;
-		}
-	}
-	return nullptr;
+	emit_data_class(output, schema.name, schema_fields(schema));
+	emit_json_contract_specialization(contract_output, cpp_namespace, schema);
 }
 
 void emit_schema_with_dependencies(std::string &output, std::string &contract_output, const api_model &model,
@@ -235,13 +148,12 @@ void emit_schema_with_dependencies(std::string &output, std::string &contract_ou
 	}
 
 	for (const auto &field : schema.fields) {
-		if (field.type.type == schema_type::kind::object_value) {
-			if (const auto *dependency = find_schema(model, field.type.object_name)) {
-				emit_schema_with_dependencies(output, contract_output, model, *dependency, emitted);
-			}
-		} else if (field.type.type == schema_type::kind::array_value && field.type.element_type &&
-		           field.type.element_type->type == schema_type::kind::object_value) {
-			if (const auto *dependency = find_schema(model, field.type.element_type->object_name)) {
+		const auto *type = &field.type;
+		while (type->element_type) {
+			type = type->element_type.get();
+		}
+		if (type->type == schema_type::kind::object_value) {
+			if (const auto *dependency = model.find_schema(type->object_name)) {
 				emit_schema_with_dependencies(output, contract_output, model, *dependency, emitted);
 			}
 		}

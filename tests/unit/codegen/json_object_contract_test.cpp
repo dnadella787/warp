@@ -169,48 +169,50 @@ TEST(JsonObjectContractTest, RejectsNonObjectsBeforeFieldParsing) {
 	    std::invalid_argument);
 }
 
-TEST(JsonObjectContractTest, SkipsValidationUnlessExplicitlyRequested) {
-	const auto parsed = warp::codegen::parse_json_object<validated_request>(
-	    boost::json::parse(R"({"name":"Al","nickname":"toolong","age":12})"));
+template <typename T>
+concept validatable = requires(const T &value) { warp::validate(value); };
 
+static_assert(!validatable<int>);
+static_assert(!validatable<std::vector<std::string>>);
+static_assert(validatable<std::vector<std::vector<validated_request>>>);
+
+TEST(JsonObjectContractTest, ParsesInvalidValuesBeforeIndependentValidation) {
+	const auto parsed =
+	    boost::json::value_to<validated_request>(boost::json::parse(R"({"name":"Al","nickname":"toolong","age":12})"));
 	EXPECT_EQ(parsed.name, "Al");
-	ASSERT_TRUE(parsed.nickname.has_value());
-	EXPECT_EQ(*parsed.nickname, "toolong");
+	EXPECT_EQ(parsed.nickname, "toolong");
 	EXPECT_EQ(parsed.age, 12);
+	const auto error = warp::validate(parsed);
+	ASSERT_TRUE(error);
+	EXPECT_EQ(error->field_path, "name");
+	EXPECT_EQ(error->message, "length must be >= 3");
 }
 
-TEST(JsonObjectContractTest, EnforcesStringValidationWhenRequested) {
-	EXPECT_THROW(
-	    {
-		    try {
-			    static_cast<void>(warp::codegen::parse_json_object<validated_request>(
-			        boost::json::parse(R"({"name":"Al","nickname":"ally","age":21})"),
-			        warp::codegen::json_validation_mode::enforce));
-		    } catch (const std::invalid_argument &ex) {
-			    const std::string message = ex.what();
-			    EXPECT_NE(message.find("invalid field 'name' for validated_request"), std::string::npos);
-			    EXPECT_NE(message.find("length >= 3"), std::string::npos);
-			    throw;
-		    }
-	    },
-	    std::invalid_argument);
+TEST(ValidationTest, ChecksManualModelsInDeclarationOrderAndSkipsAbsentFields) {
+	validated_request request {.name = "Alice", .nickname = "toolong", .age = 12};
+	auto error = warp::validate(request);
+	ASSERT_TRUE(error);
+	EXPECT_EQ(error->field_path, "nickname");
+	EXPECT_EQ(error->message, "length must be <= 5");
+	request.nickname.reset();
+	error = warp::validate(request);
+	ASSERT_TRUE(error);
+	EXPECT_EQ(error->field_path, "age");
+	EXPECT_EQ(error->message, "must be >= 18");
+	request.age = 18;
+	EXPECT_FALSE(warp::validate(request));
+	request.age = 65;
+	EXPECT_FALSE(warp::validate(request));
+	request.age = 66;
+	error = warp::validate(std::vector {validated_request {.name = "Ada", .age = 21}, request});
+	ASSERT_TRUE(error);
+	EXPECT_EQ(error->field_path, "[1].age");
+	EXPECT_EQ(error->message, "must be <= 65");
 }
 
-TEST(JsonObjectContractTest, EnforcesNumericValidationWhenRequested) {
-	EXPECT_THROW(
-	    {
-		    try {
-			    static_cast<void>(warp::codegen::parse_json_object<validated_request>(
-			        boost::json::parse(R"({"name":"Alice","nickname":"ally","age":12})"),
-			        warp::codegen::json_validation_mode::enforce));
-		    } catch (const std::invalid_argument &ex) {
-			    const std::string message = ex.what();
-			    EXPECT_NE(message.find("invalid field 'age' for validated_request"), std::string::npos);
-			    EXPECT_NE(message.find(">= 18"), std::string::npos);
-			    throw;
-		    }
-	    },
-	    std::invalid_argument);
+TEST(ValidationTest, AcceptsModelsWithoutConstraints) {
+	EXPECT_FALSE(warp::validate(user {}));
+	EXPECT_FALSE(warp::validate(std::vector<user>(3)));
 }
 
 TEST(JsonObjectContractTest, SerializationDoesNotApplyRequestValidation) {

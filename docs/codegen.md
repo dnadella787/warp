@@ -295,12 +295,33 @@ builder.register_resource(routes);
 
 See [users_resource_example.cpp](../examples/codegen/users_resource_example.cpp) for a complete resource.
 
+## Validate models independently
+
+Include the generated types and `<warp/validation.hpp>` to check a model without starting a server.
+Boost.JSON conversion checks the object structure, required fields and types. It accepts a short
+name so the application can decide when to evaluate its constraints.
+
+```cpp
+using user = generated_api::users_create_user_request_body;
+auto parsed = boost::json::value_to<user>(boost::json::parse(R"({"name":"Al"})"));
+auto error = warp::validate(parsed); // field_path == "name", message == "length must be >= 3"
+auto valid = warp::validate(user {.name = "Alice"}); // std::nullopt
+```
+
+`warp::validate` accepts a model with field metadata or a vector of such models, including nested
+vectors. It skips absent optional fields and returns the first failure in declaration and index order.
+Paths use wire names, for example `items[2].profile.display-name` or `[1][0].count`.
+The [standalone example](../examples/codegen/users_validation_example.cpp) links against Boost.JSON
+and runs with `./build/examples/users_validation_example`.
+
 ## Request parsing and response serialization
 
 The registry matches the route first. If a required query constraint is missing and no other route
 matches, Warp returns 404. After a match, invalid scalar values, missing required fields, malformed
 JSON and validation failures return 400. A missing or unsupported JSON content type returns 415.
-Binding errors use wire names and skip the handler. JSON input uses `boost::json::value_to` and
+After parsing, generated endpoints check parameters before validating the body once. A failed rule
+returns 400 with code `constraint_violation`. Binding errors use wire names and skip the handler.
+JSON input uses `boost::json::value_to` and
 output uses `boost::json::value_from`. The [runtime guide](threading-model.md#typed-dispatch-and-ownership)
 covers request lifetime and execution.
 

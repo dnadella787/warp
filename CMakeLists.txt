@@ -271,6 +271,8 @@ install(TARGETS ${warp_install_targets}
 
 set(warp_public_headers
     include/warp/warp.hpp
+    include/warp/validation.hpp
+    include/warp/detail/type_traits.hpp
     include/warp/codegen/detail/type_traits.hpp
     include/warp/codegen/generator.hpp
     include/warp/codegen/http_adapter.hpp

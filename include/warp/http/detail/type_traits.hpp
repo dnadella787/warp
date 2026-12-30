@@ -49,7 +49,7 @@ struct member_function_traits;
   - return_type = std::string
   - value_type = std::string
  */
-#define WARP_HTTP_MEMBER_FUNCTION_TRAITS(QUALIFIERS, NOEXCEPT_SPEC)                                                 \
+#define WARP_HTTP_MEMBER_FUNCTION_TRAITS(QUALIFIERS, NOEXCEPT_SPEC)                                                    \
 	template <typename Class, typename Return, typename Arg>                                                           \
 	struct member_function_traits<Return (Class::*)(Arg) QUALIFIERS NOEXCEPT_SPEC> {                                   \
 		using class_type = Class;                                                                                      \
@@ -77,17 +77,5 @@ WARP_HTTP_MEMBER_FUNCTION_TRAITS(&&, noexcept)
 WARP_HTTP_MEMBER_FUNCTION_TRAITS(const &&, noexcept)
 
 #undef WARP_HTTP_MEMBER_FUNCTION_TRAITS
-
-template <typename T>
-struct optional_value_traits {
-	static constexpr bool is_optional = false;
-	using value_type = T;
-};
-
-template <typename T>
-struct optional_value_traits<std::optional<T>> {
-	static constexpr bool is_optional = true;
-	using value_type = T;
-};
 
 } // namespace warp::http::detail

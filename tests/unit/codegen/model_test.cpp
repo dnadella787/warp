@@ -11,7 +11,6 @@ namespace {
 using warp::codegen::build_api_model;
 using warp::codegen::diagnostic;
 using warp::codegen::diagnostic_error;
-using warp::codegen::object_schema_model;
 using warp::codegen::parse_api_spec;
 
 template <typename Fn>
@@ -23,15 +22,6 @@ diagnostic capture_diagnostic(Fn &&fn) {
 	} catch (const diagnostic_error &error) {
 		return error.item();
 	}
-}
-
-const object_schema_model *find_schema(const warp::codegen::api_model &model, const std::string &name) {
-	for (const auto &schema : model.schemas) {
-		if (schema.name == name) {
-			return &schema;
-		}
-	}
-	return nullptr;
 }
 
 TEST(ApiModelTest, RejectsMissingPathParameterDeclaration) {
@@ -552,8 +542,8 @@ resources:
 	EXPECT_EQ(*search.validation.min_length, 2U);
 	EXPECT_EQ(*search.validation.max_length, 64U);
 
-	ASSERT_TRUE(endpoint.request.body_type_name.has_value());
-	const auto *schema = find_schema(model, *endpoint.request.body_type_name);
+	ASSERT_TRUE(endpoint.request.body_type.has_value());
+	const auto *schema = model.find_schema(endpoint.request.body_type->object_name);
 	ASSERT_NE(schema, nullptr);
 	ASSERT_EQ(schema->fields.size(), 2U);
 

@@ -15,8 +15,6 @@ struct request_contract_traits;
 template <typename T>
 struct response_contract_traits;
 
-using http::append_validation_index;
-using http::append_validation_path;
 using http::binding_error;
 using http::empty_response_contract;
 using http::handler_result;

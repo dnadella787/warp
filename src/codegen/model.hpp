@@ -80,7 +80,7 @@ struct parameter_model {
 struct request_model {
 	source_span span {};
 	std::string name;
-	std::optional<std::string> body_type_name;
+	std::optional<schema_type> body_type;
 	std::vector<parameter_model> parameters;
 	http_body_mode body_mode {http_body_mode::forbidden};
 };
@@ -89,7 +89,7 @@ struct response_model {
 	source_span span {};
 	source_span status_span {};
 	int status_code {200};
-	std::optional<std::string> body_type_name;
+	std::optional<schema_type> body_type;
 	http_body_mode body_mode {http_body_mode::forbidden};
 };
 
@@ -136,6 +136,8 @@ struct api_model {
 	std::string cpp_namespace;
 	std::vector<object_schema_model> schemas;
 	std::vector<resource_model> resources;
+
+	[[nodiscard]] const object_schema_model *find_schema(std::string_view name) const;
 };
 
 using ApiModel = api_model;
