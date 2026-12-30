@@ -80,7 +80,8 @@ bool drain_until_eof(Stream &stream) {
 } // namespace
 
 server_fixture::server_fixture(warp::server::server_builder builder)
-    : server_fixture(std::move(builder), event_loop_mode_tag<event_loop_mode::callbacks> {}) {
+    : port(reserve_port()), server(builder.address("127.0.0.1").port(port).worker_threads(4).build()) {
+	server.run(false);
 }
 
 server_fixture::~server_fixture() {
@@ -233,16 +234,6 @@ asio::awaitable<response> delayed_ok_response(std::chrono::milliseconds delay, s
 	timer.expires_after(delay);
 	co_await timer.async_wait(asio::use_awaitable);
 	co_return response::ok(body_fn());
-}
-
-const char *event_loop_mode_name(event_loop_mode mode) {
-	switch (mode) {
-	case event_loop_mode::callbacks:
-		return "Callbacks";
-	case event_loop_mode::coroutines:
-		return "Coroutines";
-	}
-	return "Unknown";
 }
 
 } // namespace warp::tests::integration_support

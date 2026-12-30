@@ -19,7 +19,6 @@
 #include "warp/server/job.hpp"
 #include "warp/server/router/route_types.h"
 #include "warp/http/endpoint.hpp"
-#include "warp/http/event_loop_mode.hpp"
 #include "warp/http/http.hpp"
 #include "warp/logging/logger.hpp"
 #include "warp/server/router/route_spec.hpp"
@@ -132,8 +131,6 @@ public:
 		return *this;
 	}
 
-	// default mode is callback
-	template <http::event_loop_mode Mode = event_loop_mode::callbacks>
 	[[nodiscard]] server build() const;
 
 private:
@@ -154,22 +151,10 @@ private:
 		return *this;
 	}
 
-	template <http::event_loop_mode Mode>
-	[[nodiscard]] server make_server() const;
-
-	// Upcasting the shared_ptr implicitly from server_impl and impl_base
-	template <http::event_loop_mode Mode>
-	[[nodiscard]] std::shared_ptr<server::impl_base> make_impl() const;
-
 	template <route_handler H>
 	static http::handler make_route_handler(H &&handler) {
 		using fn_type = std::decay_t<H>;
 		auto fn = fn_type(std::forward<H>(handler));
-
-		// TODO: Add support for executing sync handlers as coroutines too
-		// so that a long running sync handler does not block the event loop
-		// from reading more requests. User should use async handler for these
-		// but just in case...
 
 		// sync_handler for request& and const request& (rvalue can bind to const request&)
 		if constexpr (is_lvalue_sync_route_handler<fn_type>) {

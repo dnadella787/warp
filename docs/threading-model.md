@@ -2,7 +2,7 @@
 
 ## Server Execution
 
-Warp's HTTP server owns one `boost::asio::io_context` inside `server::impl`.
+Warp's HTTP server owns one `boost::asio::io_context` inside `server::server_impl`.
 
 - `worker_threads(count)` controls how many background threads call `io_context::run()`
 - the effective pool size is `max(1, count)`
@@ -11,27 +11,16 @@ Warp's HTTP server owns one `boost::asio::io_context` inside `server::impl`.
 
 All HTTP listeners, sessions, and route handlers execute on that shared `io_context` unless work is explicitly moved to another executor.
 
-## Event Loop Selection
-
-Warp now supports two internal HTTP event-loop implementations:
-
-- `warp::event_loop_mode::callbacks`
-- `warp::event_loop_mode::coroutines`
-
-The mode is selected through `warp::server::server_builder::build<...>()`. The default is `callbacks`.
-
-At runtime, `server::impl` constructs either:
-
-- [callback_listener.cpp](../src/server/listener/callback_listener.cpp) plus [callback_http_session.cpp](../src/server/session/callback_http_session.cpp)
-- [coroutine_listener.cpp](../src/server/listener/coroutine_listener.cpp) plus [coroutine_http_session.cpp](../src/server/session/coroutine_http_session.cpp)
-
-Before constructing either listener, `server::impl` also materializes a transport-specific [route_runtime.hpp](../src/server/router/route_runtime.hpp) object. That runtime owns the immutable route lookup registry plus the prebound executor table for the chosen session type. Listeners and sessions only borrow a `const` reference to it.
-
-The public route API is the same in both modes.
-
 ## Accept Loop
 
-Both listener implementations own one `boost::asio::ip::tcp::acceptor`.
+`server_builder::build()` creates the server implementation. The server owns it through a
+shared pointer. A controller holds a weak pointer so it can safely request a stop after
+the server has moved or do nothing after the implementation is gone.
+
+The implementation builds a transport-specific [route runtime](../src/server/router/route_runtime.hpp)
+with an immutable registry and prebound handler table. The [listener](../src/server/listener/http_listener.cpp)
+and sessions borrow that runtime. The listener owns one TCP acceptor and starts
+`accept_loop()` with `boost::asio::co_spawn`.
 
 - the acceptor is created on `boost::asio::make_strand(io_context)`
 - accepts are therefore serialized through the acceptor strand
@@ -39,37 +28,22 @@ Both listener implementations own one `boost::asio::ip::tcp::acceptor`.
 
 That per-connection strand guarantees serialized access to a given session's socket state even when many threads are servicing the shared `io_context`.
 
-### Callback Listener
-
-The callback listener:
-
-- starts from `listener::run()`
-- uses `boost::asio::dispatch(...)` onto the acceptor executor
-- chains `async_accept(...)` through `do_accept()` and `on_accept(...)`
-
-### Coroutine Listener
-
-The coroutine listener:
-
-- starts from `coroutine_listener::run()`
-- launches `accept_loop()` with `boost::asio::co_spawn(...)`
-- repeatedly `co_await`s `async_accept(...)`
-
 ## Session Execution
 
-Each connection owns exactly one HTTP session object on its own socket strand.
+Each accepted socket gets one [HTTP session](../src/server/session/http_session.tpp).
+Plain TCP starts I/O immediately. TLS starts I/O after a successful handshake.
+Both use `start_io()` to spawn two coroutines on the socket strand.
 
-Shared behavior across both session implementations:
-
-- requests are read asynchronously with Beast
-- synchronous handlers execute inline on the connection strand and coroutine handlers run via `co_spawn`
-- multiple requests may be in flight on the same connection up to the internal pipeline limit
-- responses are buffered and written strictly in request order
-- once `Connection: close` is observed, Warp stops accepting new requests on that connection and drains what is already accepted
+- `read_loop()` parses requests and pauses at eight outstanding requests. Synchronous
+  handlers run inline. Asynchronous handlers run via `co_spawn` and can suspend independently.
+- `write_loop()` waits for the next sequence number and writes responses in request order.
+  A completed final write releases a pipeline slot. Timers wake each loop when it can proceed.
+- A close decision stops new reads. Warp writes through the closing response and discards
+  later responses. TLS shutdown allows five seconds for the peer's `close_notify`.
 
 ### Header-first reads and 100 Continue
 
-Both sessions read the headers first. The same Beast parser, connection buffer, 10,000-byte
+The session reads the headers first. The same Beast parser, connection buffer, 10,000-byte
 body limit and 30-second read deadline cover the entire request. The parser consumes any
 buffered body bytes and leaves the next pipelined request in the buffer.
 
@@ -85,7 +59,7 @@ and the [curl example](../examples/codegen/README.md).
 
 ### Request parsing failures
 
-Both sessions stop reading on a framing error. If the connection is still writable, the
+The session stops reading on a framing error. If the connection is still writable, the
 [request error policy](../src/server/session/policy/request_error.hpp) supplies an empty final response.
 Malformed request lines, fields, framing and chunks receive 400. Exceeding the 10,000-byte body
 limit receives 413, and exceeding Beast's header limit receives 431.
@@ -97,39 +71,6 @@ that fails application validation can still use keep-alive.
 
 Peer EOF, including EOF partway through a request, allows earlier responses to drain without
 adding an HTTP error. Cancellation, timeouts and transport failures never generate an HTTP response.
-
-### Callback Session
-
-The callback session uses explicit state flags and completion handlers.
-
-Important details:
-
-- `http_session::maybe_read()` starts a new read only when:
-  - shutdown has not started
-  - the session is still accepting new requests
-  - no read is already in progress
-  - the connection has not reached the pipeline limit
-- `http_session::on_read(...)` wraps the parsed Beast request as `warp::request`
-- the route executor dispatches the matched sync or coroutine handler
-- `on_handler_complete(...)` stores the finished response
-- `do_write()` and `on_write(...)` flush responses in sequence order
-
-This mode uses callbacks for the accept/session event loop, but route handlers may still be coroutines.
-
-### Coroutine Session
-
-The coroutine session moves the session control flow itself into coroutines.
-
-Important details:
-
-- `start()` launches `read_loop()` and `write_loop()` with `co_spawn(...)`
-- `read_loop()` keeps reading requests until shutdown, `Connection: close`, or the pipeline limit blocks further reads
-- synchronous handlers run in the read loop and coroutine handlers can suspend independently
-- completed responses are inserted into the ordered response map
-- `write_loop()` waits for the next sequence-ready response and `co_await`s `async_write(...)`
-- `steady_timer` instances are used as wake signals so the read loop can pause at the pipeline limit and the write loop can sleep until a response becomes ready
-
-This keeps the session logic itself sequential without changing user-facing handler code.
 
 ## Request and Route Handling
 
@@ -157,7 +98,7 @@ the shared owner once. Concurrent connections can invoke that same service, so s
 
 After routing and request interceptors, the input contract parses the request and runs any validator once.
 A failure skips the user handler. On success, the binder moves the typed request into the call. The return
-type selects execution at compile time, independently of the session mode.
+type selects execution at compile time.
 
 - A synchronous binder borrows the raw request for the duration of the call. It creates no coroutine frame.
 - A coroutine binder owns the raw request and keeps the parsed object alive until the awaited handler completes.
@@ -195,8 +136,6 @@ The result is that a route which reaches `co_await db_pool->query(...)` does not
 - slow CPU-bound work still occupies an HTTP executor thread until it completes
 - coroutine handlers improve utilization when they suspend on I/O
 - different client connections can make progress concurrently on different worker threads
-- socket I/O is still serialized per connection because each session runs on its own strand (request handling is not necessarily though)
-- callback mode is currently the lower-overhead default for raw event-loop latency
-- in either mode, suspended handlers can overlap on a connection and retain their request state until completion
+- the strand serializes execution on a connection while suspended handlers retain their request state
 
-For measured callback-vs-coroutine event-loop overhead, see [benchmarking.md](benchmarking.md).
+See [benchmarking.md](benchmarking.md) for handler and transport measurements.

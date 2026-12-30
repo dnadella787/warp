@@ -14,7 +14,6 @@
 #include <thread>
 #include <vector>
 
-#include "gmock/gmock-matchers.h"
 #include "warp/warp.hpp"
 #include "warp/server/server_builder.hpp"
 
@@ -24,23 +23,6 @@ namespace asio = boost::asio;
 namespace http = boost::beast::http;
 namespace support = integration_support;
 using namespace std::chrono_literals;
-using ::testing::Property;
-using ::testing::Throws;
-
-template <typename ModeTag>
-class HttpConnectionAndErrorIntegrationTest : public ::testing::Test {};
-
-using EventLoopModes = ::testing::Types<support::event_loop_mode_tag<event_loop_mode::callbacks>,
-                                        support::event_loop_mode_tag<event_loop_mode::coroutines>>;
-
-struct EventLoopModeNames {
-	template <typename ModeTag>
-	static std::string GetName(int) {
-		return support::event_loop_mode_name(ModeTag::value);
-	}
-};
-
-TYPED_TEST_SUITE(HttpConnectionAndErrorIntegrationTest, EventLoopModes, EventLoopModeNames);
 
 namespace {
 
@@ -120,16 +102,15 @@ struct throwing_response_interceptor {
 
 } // namespace
 
-TYPED_TEST(HttpConnectionAndErrorIntegrationTest, ExpectContinueWaitsForBodyAndDispatchesOnce) {
+TEST(HttpConnectionAndErrorIntegrationTest, ExpectContinueWaitsForBodyAndDispatchesOnce) {
 	auto events = std::make_shared<interceptor_event_log>();
 	support::server_fixture fixture(server::server_builder()
-	                                    .template interceptor<0>(ordered_recording_interceptor {events, "request"})
-	                                    .template interceptor<0>(response_recording_interceptor {events, "response"})
+	                                    .interceptor<0>(ordered_recording_interceptor {events, "request"})
+	                                    .interceptor<0>(response_recording_interceptor {events, "response"})
 	                                    .post<"/upload">([events](const request &req) {
 		                                    events->record(req.body());
 		                                    return response::ok(req.body(), "text/plain");
-	                                    }),
-	                                TypeParam {});
+	                                    }));
 	const std::string start = "POST /upload HTTP/1.1\r\nHost: localhost\r\nExpect: 100-Continue, 100-continue\r\n"
 	                          "Expect: 100-continue\r\n";
 	auto client = support::connect_client(fixture.port);
@@ -153,12 +134,11 @@ TYPED_TEST(HttpConnectionAndErrorIntegrationTest, ExpectContinueWaitsForBodyAndD
 	upload("Transfer-Encoding: chunked\r\n\r\n", "1\r\na\r\n2\r\nbc\r\n0\r\n\r\n");
 }
 
-TYPED_TEST(HttpConnectionAndErrorIntegrationTest, ExpectContinueOverTlsClosesAfterFinalResponse) {
+TEST(HttpConnectionAndErrorIntegrationTest, ExpectContinueOverTlsClosesAfterFinalResponse) {
 	support::server_fixture fixture(
 	    server::server_builder()
 	        .ssl_config(support::make_test_server_ssl_config())
-	        .post<"/upload">([](const request &req) { return response::ok(req.body(), "text/plain"); }),
-	    TypeParam {});
+	        .post<"/upload">([](const request &req) { return response::ok(req.body(), "text/plain"); }));
 	auto client = support::connect_tls_client(fixture.port);
 	support::send_requests(*client, "POST /upload HTTP/1.1\r\nHost: localhost\r\nExpect: 100-continue\r\n"
 	                                "Connection: close\r\nContent-Length: 3\r\n\r\n");
@@ -170,10 +150,9 @@ TYPED_TEST(HttpConnectionAndErrorIntegrationTest, ExpectContinueOverTlsClosesAft
 	EXPECT_TRUE(support::read_until_eof(*client));
 }
 
-TYPED_TEST(HttpConnectionAndErrorIntegrationTest, ExpectContinueHandlesEagerEmptyAndOrdinaryRequests) {
+TEST(HttpConnectionAndErrorIntegrationTest, ExpectContinueHandlesEagerEmptyAndOrdinaryRequests) {
 	support::server_fixture fixture(server::server_builder().post<"/upload">(
-	                                    [](const request &req) { return response::ok(req.body(), "text/plain"); }),
-	                                TypeParam {});
+	    [](const request &req) { return response::ok(req.body(), "text/plain"); }));
 	const std::string start = "POST /upload HTTP/1.1\r\nHost: localhost\r\n";
 	const auto expect = start + "Expect: 100-continue\r\n";
 	auto client = support::connect_client(fixture.port);
@@ -194,13 +173,12 @@ TYPED_TEST(HttpConnectionAndErrorIntegrationTest, ExpectContinueHandlesEagerEmpt
 	EXPECT_TRUE(support::next_response_is_eof(*client));
 }
 
-TYPED_TEST(HttpConnectionAndErrorIntegrationTest, ExpectErrorsCloseWithoutDispatch) {
+TEST(HttpConnectionAndErrorIntegrationTest, ExpectErrorsCloseWithoutDispatch) {
 	auto calls = std::make_shared<std::atomic<int>>(0);
 	support::server_fixture fixture(server::server_builder().post<"/upload">([calls](const request &) {
 		++*calls;
 		return response::ok();
-	}),
-	                                TypeParam {});
+	}));
 	const std::string start = "POST /upload HTTP/1.1\r\nHost: localhost\r\nExpect: 100-continue\r\n";
 	const auto check = [&](std::string_view headers, http::status expected, std::string_view body = {}) {
 		SCOPED_TRACE(headers);
@@ -233,7 +211,7 @@ TYPED_TEST(HttpConnectionAndErrorIntegrationTest, ExpectErrorsCloseWithoutDispat
 	EXPECT_EQ(calls->load(), 0);
 }
 
-TYPED_TEST(HttpConnectionAndErrorIntegrationTest, ExpectContinueWaitsForEarlierFinalAndRespectsClose) {
+TEST(HttpConnectionAndErrorIntegrationTest, ExpectContinueWaitsForEarlierFinalAndRespectsClose) {
 	support::server_fixture fixture(
 	    server::server_builder()
 	        .get<"/slow">([](request req) -> awaitable<response> {
@@ -241,8 +219,7 @@ TYPED_TEST(HttpConnectionAndErrorIntegrationTest, ExpectContinueWaitsForEarlierF
 		        resp.keep_alive(!req.query_param("close").has_value());
 		        co_return resp;
 	        })
-	        .template post<"/upload">([](const request &req) { return response::ok(req.body(), "text/plain"); }),
-	    TypeParam {});
+	        .post<"/upload">([](const request &req) { return response::ok(req.body(), "text/plain"); }));
 	for (bool close : {false, true}) {
 		auto client = support::connect_client(fixture.port);
 		support::send_requests(*client, support::make_get_request(close ? "/slow?close=1" : "/slow") +
@@ -259,15 +236,14 @@ TYPED_TEST(HttpConnectionAndErrorIntegrationTest, ExpectContinueWaitsForEarlierF
 	}
 }
 
-TYPED_TEST(HttpConnectionAndErrorIntegrationTest, ParserErrorsCloseWithoutDispatchOrInterception) {
+TEST(HttpConnectionAndErrorIntegrationTest, ParserErrorsCloseWithoutDispatchOrInterception) {
 	auto events = std::make_shared<interceptor_event_log>();
 	support::server_fixture fixture(server::server_builder()
-	                                    .template interceptor<0>(response_recording_interceptor {events, "response"})
+	                                    .interceptor<0>(response_recording_interceptor {events, "response"})
 	                                    .get<"/check">([events](const request &) {
 		                                    events->record("handler");
 		                                    return response::ok();
-	                                    }),
-	                                TypeParam {});
+	                                    }));
 
 	const std::string start = "GET /check HTTP/1.1\r\nHost: localhost\r\n";
 	const auto chunked = start + "Transfer-Encoding: chunked\r\n\r\n";
@@ -294,11 +270,9 @@ TYPED_TEST(HttpConnectionAndErrorIntegrationTest, ParserErrorsCloseWithoutDispat
 	EXPECT_TRUE(events->snapshot().empty());
 }
 
-TYPED_TEST(HttpConnectionAndErrorIntegrationTest, ChunkedBodyAtLimitKeepsPipelineUsable) {
-	support::server_fixture fixture(server::server_builder().post<"/upload">([](const request &req) {
-		return response::ok(std::to_string(req.body().size()), "text/plain");
-	}),
-	                                TypeParam {});
+TEST(HttpConnectionAndErrorIntegrationTest, ChunkedBodyAtLimitKeepsPipelineUsable) {
+	support::server_fixture fixture(server::server_builder().post<"/upload">(
+	    [](const request &req) { return response::ok(std::to_string(req.body().size()), "text/plain"); }));
 	auto client = support::connect_client(fixture.port);
 	support::send_requests(*client, "POST /upload HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\n\r\n"
 	                                "2710\r\n" +
@@ -312,13 +286,12 @@ TYPED_TEST(HttpConnectionAndErrorIntegrationTest, ChunkedBodyAtLimitKeepsPipelin
 	EXPECT_TRUE(support::next_response_is_eof(*client));
 }
 
-TYPED_TEST(HttpConnectionAndErrorIntegrationTest, ParserErrorWaitsForEarlierResponsesAndRespectsClose) {
+TEST(HttpConnectionAndErrorIntegrationTest, ParserErrorWaitsForEarlierResponsesAndRespectsClose) {
 	support::server_fixture fixture(server::server_builder().get<"/slow">([](request req) -> awaitable<response> {
 		auto resp = co_await support::delayed_ok_response(50ms, [] { return "slow"; });
 		resp.keep_alive(!req.query_param("close").has_value());
 		co_return resp;
-	}),
-	                                TypeParam {});
+	}));
 
 	for (bool close : {false, true}) {
 		auto client = support::connect_client(fixture.port);
@@ -339,11 +312,10 @@ TYPED_TEST(HttpConnectionAndErrorIntegrationTest, ParserErrorWaitsForEarlierResp
 	}
 }
 
-TYPED_TEST(HttpConnectionAndErrorIntegrationTest, PeerEofDrainsOnlyCompleteRequests) {
+TEST(HttpConnectionAndErrorIntegrationTest, PeerEofDrainsOnlyCompleteRequests) {
 	support::server_fixture fixture(server::server_builder().get<"/slow">([](request) -> awaitable<response> {
 		co_return co_await support::delayed_ok_response(50ms, [] { return "complete"; });
-	}),
-	                                TypeParam {});
+	}));
 	for (const auto *tail : {"", "GET /slow HTTP/1.1\r\nHost:", "GET /slow HTTP/1.1\r\nContent-Length: 5\r\n\r\nab"}) {
 		auto client = support::connect_client(fixture.port);
 		support::send_requests(*client, support::make_get_request("/slow") + tail);
@@ -353,18 +325,17 @@ TYPED_TEST(HttpConnectionAndErrorIntegrationTest, PeerEofDrainsOnlyCompleteReque
 	}
 }
 
-TYPED_TEST(HttpConnectionAndErrorIntegrationTest, ConnectionCloseStopsFollowingPipelinedRequests) {
+TEST(HttpConnectionAndErrorIntegrationTest, ConnectionCloseStopsFollowingPipelinedRequests) {
 	auto after_processed = std::make_shared<std::atomic<int>>(0);
 
 	support::server_fixture fixture(warp::server::server_builder()
 	                                    .get<"/close">([](const request &) -> response {
 		                                    return response::ok(body_builder().set("route", "close").build());
 	                                    })
-	                                    .template get<"/after">([after_processed](const request &) -> response {
+	                                    .get<"/after">([after_processed](const request &) -> response {
 		                                    after_processed->fetch_add(1, std::memory_order_acq_rel);
 		                                    return response::ok(body_builder().set("route", "after").build());
-	                                    }),
-	                                TypeParam {});
+	                                    }));
 
 	auto client = support::connect_client(fixture.port);
 	const auto payload = support::make_get_request("/close", "close") + support::make_get_request("/after", "close");
@@ -380,13 +351,13 @@ TYPED_TEST(HttpConnectionAndErrorIntegrationTest, ConnectionCloseStopsFollowingP
 	EXPECT_EQ(after_processed->load(std::memory_order_acquire), 0);
 }
 
-TYPED_TEST(HttpConnectionAndErrorIntegrationTest, ThrowingHandlerReturnsErrorAndStillPreservesSubsequentResponseOrder) {
+TEST(HttpConnectionAndErrorIntegrationTest, ThrowingHandlerReturnsErrorAndStillPreservesSubsequentResponseOrder) {
 	auto throw_started = std::make_shared<std::atomic<bool>>(false);
 	auto events = std::make_shared<interceptor_event_log>();
 
 	support::server_fixture fixture(
 	    server::server_builder()
-	        .template interceptor<0>(response_recording_interceptor {.events = events, .name = "resp"})
+	        .interceptor<0>(response_recording_interceptor {.events = events, .name = "resp"})
 	        .get<"/throw">([throw_started](request) -> awaitable<response> {
 		        throw_started->store(true, std::memory_order_release);
 		        const auto executor = co_await asio::this_coro::executor;
@@ -395,13 +366,12 @@ TYPED_TEST(HttpConnectionAndErrorIntegrationTest, ThrowingHandlerReturnsErrorAnd
 		        co_await timer.async_wait(asio::use_awaitable);
 		        throw std::runtime_error("boom");
 	        })
-	        .template get<"/fast">([throw_started](const request &) -> response {
+	        .get<"/fast">([throw_started](const request &) -> response {
 		        return response::ok(body_builder()
 		                                .set("route", "fast")
 		                                .set("saw_throw_started", throw_started->load(std::memory_order_acquire))
 		                                .build());
-	        }),
-	    TypeParam {});
+	        }));
 
 	auto client = support::connect_client(fixture.port);
 	const auto payload = support::make_get_request("/throw") + support::make_get_request("/fast", "close");
@@ -420,22 +390,21 @@ TYPED_TEST(HttpConnectionAndErrorIntegrationTest, ThrowingHandlerReturnsErrorAnd
 	EXPECT_TRUE(support::read_until_eof(*client));
 }
 
-TYPED_TEST(HttpConnectionAndErrorIntegrationTest, InterceptorsRunInPriorityOrderAndCanShortCircuitHandlers) {
+TEST(HttpConnectionAndErrorIntegrationTest, InterceptorsRunInPriorityOrderAndCanShortCircuitHandlers) {
 	auto events = std::make_shared<interceptor_event_log>();
 
 	support::server_fixture fixture(
 	    warp::server::server_builder()
-	        .template interceptor<2>(ordered_recording_interceptor {.events = events, .name = "equal-a"})
-	        .template interceptor<0>(path_param_recording_interceptor {.events = events})
-	        .template interceptor<1>(optional_blocking_interceptor {.events = events})
-	        .template interceptor<2>(ordered_recording_interceptor {.events = events, .name = "equal-b"})
-	        .template interceptor<1>(response_recording_interceptor {.events = events, .name = "resp-a"})
-	        .template interceptor<1>(response_recording_interceptor {.events = events, .name = "resp-b"})
+	        .interceptor<2>(ordered_recording_interceptor {.events = events, .name = "equal-a"})
+	        .interceptor<0>(path_param_recording_interceptor {.events = events})
+	        .interceptor<1>(optional_blocking_interceptor {.events = events})
+	        .interceptor<2>(ordered_recording_interceptor {.events = events, .name = "equal-b"})
+	        .interceptor<1>(response_recording_interceptor {.events = events, .name = "resp-a"})
+	        .interceptor<1>(response_recording_interceptor {.events = events, .name = "resp-b"})
 	        .get<"/items/{id}">([events](const request &) -> response {
 		        events->record("handler");
 		        return response::ok(body_builder().set("route", "handler").build());
-	        }),
-	    TypeParam {});
+	        }));
 
 	auto client = support::connect_client(fixture.port);
 
@@ -458,19 +427,18 @@ TYPED_TEST(HttpConnectionAndErrorIntegrationTest, InterceptorsRunInPriorityOrder
 	EXPECT_TRUE(support::read_until_eof(*client));
 }
 
-TYPED_TEST(HttpConnectionAndErrorIntegrationTest, ResponseInterceptorsRunForAsyncHandlersInPriorityOrder) {
+TEST(HttpConnectionAndErrorIntegrationTest, ResponseInterceptorsRunForAsyncHandlersInPriorityOrder) {
 	auto events = std::make_shared<interceptor_event_log>();
 
 	support::server_fixture fixture(
 	    warp::server::server_builder()
-	        .template interceptor<2>(response_recording_interceptor {.events = events, .name = "equal-a"})
-	        .template interceptor<0>(response_recording_interceptor {.events = events, .name = "first"})
-	        .template interceptor<2>(response_recording_interceptor {.events = events, .name = "equal-b"})
+	        .interceptor<2>(response_recording_interceptor {.events = events, .name = "equal-a"})
+	        .interceptor<0>(response_recording_interceptor {.events = events, .name = "first"})
+	        .interceptor<2>(response_recording_interceptor {.events = events, .name = "equal-b"})
 	        .get<"/async">([events](request) -> awaitable<response> {
 		        events->record("handler");
 		        co_return response::ok(body_builder().set("route", "async").build());
-	        }),
-	    TypeParam {});
+	        }));
 
 	auto client = support::connect_client(fixture.port);
 	support::send_requests(*client, support::make_get_request("/async", "close"));
@@ -483,7 +451,7 @@ TYPED_TEST(HttpConnectionAndErrorIntegrationTest, ResponseInterceptorsRunForAsyn
 	EXPECT_TRUE(support::read_until_eof(*client));
 }
 
-TYPED_TEST(HttpConnectionAndErrorIntegrationTest, RequestInterceptorTargetRewriteDoesNotRerouteAfterMatching) {
+TEST(HttpConnectionAndErrorIntegrationTest, RequestInterceptorTargetRewriteDoesNotRerouteAfterMatching) {
 	auto after_processed = std::make_shared<std::atomic<int>>(0);
 
 	struct rewrite_target_interceptor {
@@ -494,8 +462,8 @@ TYPED_TEST(HttpConnectionAndErrorIntegrationTest, RequestInterceptorTargetRewrit
 	};
 
 	support::server_fixture fixture(warp::server::server_builder()
-	                                    .template interceptor<0>(rewrite_target_interceptor {})
-	                                    .template get<"/before">([](const request &req) -> response {
+	                                    .interceptor<0>(rewrite_target_interceptor {})
+	                                    .get<"/before">([](const request &req) -> response {
 		                                    return response::ok(
 		                                        body_builder()
 		                                            .set("route", "before")
@@ -503,11 +471,10 @@ TYPED_TEST(HttpConnectionAndErrorIntegrationTest, RequestInterceptorTargetRewrit
 		                                            .set("via", std::string(req.query_param("via").value_or("")))
 		                                            .build());
 	                                    })
-	                                    .template get<"/after">([after_processed](const request &) -> response {
+	                                    .get<"/after">([after_processed](const request &) -> response {
 		                                    after_processed->fetch_add(1, std::memory_order_acq_rel);
 		                                    return response::ok(body_builder().set("route", "after").build());
-	                                    }),
-	                                TypeParam {});
+	                                    }));
 
 	auto client = support::connect_client(fixture.port);
 	support::send_requests(*client, support::make_get_request("/before", "close"));
@@ -522,14 +489,13 @@ TYPED_TEST(HttpConnectionAndErrorIntegrationTest, RequestInterceptorTargetRewrit
 	EXPECT_TRUE(support::read_until_eof(*client));
 }
 
-TYPED_TEST(HttpConnectionAndErrorIntegrationTest, ResponseInterceptorsRunForThrownSyncHandlers) {
+TEST(HttpConnectionAndErrorIntegrationTest, ResponseInterceptorsRunForThrownSyncHandlers) {
 	auto events = std::make_shared<interceptor_event_log>();
 
 	support::server_fixture fixture(
 	    warp::server::server_builder()
-	        .template interceptor<0>(response_recording_interceptor {.events = events, .name = "resp"})
-	        .get<"/throw-sync">([](const request &) -> response { throw std::runtime_error("boom"); }),
-	    TypeParam {});
+	        .interceptor<0>(response_recording_interceptor {.events = events, .name = "resp"})
+	        .get<"/throw-sync">([](const request &) -> response { throw std::runtime_error("boom"); }));
 
 	auto client = support::connect_client(fixture.port);
 	support::send_requests(*client, support::make_get_request("/throw-sync", "close"));
@@ -541,15 +507,14 @@ TYPED_TEST(HttpConnectionAndErrorIntegrationTest, ResponseInterceptorsRunForThro
 	EXPECT_TRUE(support::read_until_eof(*client));
 }
 
-TYPED_TEST(HttpConnectionAndErrorIntegrationTest, ThrowingResponseInterceptorFallsBackToInternalServerError) {
+TEST(HttpConnectionAndErrorIntegrationTest, ThrowingResponseInterceptorFallsBackToInternalServerError) {
 	auto events = std::make_shared<interceptor_event_log>();
 
 	support::server_fixture fixture(
 	    warp::server::server_builder()
-	        .template interceptor<0>(throwing_response_interceptor {.events = events, .name = "throw"})
+	        .interceptor<0>(throwing_response_interceptor {.events = events, .name = "throw"})
 	        .get<"/ok">(
-	            [](const request &) -> response { return response::ok(body_builder().set("route", "ok").build()); }),
-	    TypeParam {});
+	            [](const request &) -> response { return response::ok(body_builder().set("route", "ok").build()); }));
 
 	auto client = support::connect_client(fixture.port);
 	support::send_requests(*client, support::make_get_request("/ok", "close"));
@@ -562,15 +527,14 @@ TYPED_TEST(HttpConnectionAndErrorIntegrationTest, ThrowingResponseInterceptorFal
 	EXPECT_TRUE(support::read_until_eof(*client));
 }
 
-TYPED_TEST(HttpConnectionAndErrorIntegrationTest,
-           ThrowingResponseInterceptorFallsBackToInternalServerErrorForThrownHandlers) {
+TEST(HttpConnectionAndErrorIntegrationTest,
+     ThrowingResponseInterceptorFallsBackToInternalServerErrorForThrownHandlers) {
 	auto events = std::make_shared<interceptor_event_log>();
 
 	support::server_fixture fixture(
 	    warp::server::server_builder()
-	        .template interceptor<0>(throwing_response_interceptor {.events = events, .name = "throw"})
-	        .get<"/throw">([](const request &) -> response { throw std::runtime_error("boom"); }),
-	    TypeParam {});
+	        .interceptor<0>(throwing_response_interceptor {.events = events, .name = "throw"})
+	        .get<"/throw">([](const request &) -> response { throw std::runtime_error("boom"); }));
 
 	auto client = support::connect_client(fixture.port);
 	support::send_requests(*client, support::make_get_request("/throw", "close"));
@@ -583,13 +547,13 @@ TYPED_TEST(HttpConnectionAndErrorIntegrationTest,
 	EXPECT_TRUE(support::read_until_eof(*client));
 }
 
-TYPED_TEST(HttpConnectionAndErrorIntegrationTest, MissingRouteResponseStillKeepsOrderingForLaterValidResponse) {
+TEST(HttpConnectionAndErrorIntegrationTest, MissingRouteResponseStillKeepsOrderingForLaterValidResponse) {
 	auto fast_finished = std::make_shared<std::atomic<bool>>(false);
 	auto events = std::make_shared<interceptor_event_log>();
 
 	support::server_fixture fixture(
 	    warp::server::server_builder()
-	        .template interceptor<0>(response_recording_interceptor {.events = events, .name = "resp"})
+	        .interceptor<0>(response_recording_interceptor {.events = events, .name = "resp"})
 	        .get<"/slow">([fast_finished](request) -> awaitable<response> {
 		        co_return co_await support::delayed_ok_response(150ms, [fast_finished]() {
 			        return body_builder()
@@ -598,11 +562,10 @@ TYPED_TEST(HttpConnectionAndErrorIntegrationTest, MissingRouteResponseStillKeeps
 			            .build();
 		        });
 	        })
-	        .template get<"/fast">([fast_finished](const request &) -> response {
+	        .get<"/fast">([fast_finished](const request &) -> response {
 		        fast_finished->store(true, std::memory_order_release);
 		        return response::ok(body_builder().set("route", "fast").build());
-	        }),
-	    TypeParam {});
+	        }));
 
 	auto client = support::connect_client(fixture.port);
 	const auto payload = support::make_get_request("/slow") + support::make_get_request("/missing") +
@@ -630,17 +593,15 @@ TYPED_TEST(HttpConnectionAndErrorIntegrationTest, MissingRouteResponseStillKeeps
 	EXPECT_TRUE(support::read_until_eof(*client));
 }
 
-TYPED_TEST(HttpConnectionAndErrorIntegrationTest,
-           ThrowingResponseInterceptorFallsBackToInternalServerErrorForMissingRoutes) {
+TEST(HttpConnectionAndErrorIntegrationTest, ThrowingResponseInterceptorFallsBackToInternalServerErrorForMissingRoutes) {
 	auto events = std::make_shared<interceptor_event_log>();
 
 	support::server_fixture fixture(
 	    warp::server::server_builder()
-	        .template interceptor<0>(throwing_response_interceptor {.events = events, .name = "throw"})
+	        .interceptor<0>(throwing_response_interceptor {.events = events, .name = "throw"})
 	        .get<"/present">([](const request &) -> response {
 		        return response::ok(body_builder().set("route", "present").build());
-	        }),
-	    TypeParam {});
+	        }));
 
 	auto client = support::connect_client(fixture.port);
 	support::send_requests(*client, support::make_get_request("/missing", "close"));
@@ -653,7 +614,7 @@ TYPED_TEST(HttpConnectionAndErrorIntegrationTest,
 	EXPECT_TRUE(support::read_until_eof(*client));
 }
 
-TYPED_TEST(HttpConnectionAndErrorIntegrationTest, ConnectionClosedServerSideShouldNotContinue) {
+TEST(HttpConnectionAndErrorIntegrationTest, ConnectionClosedServerSideShouldNotContinue) {
 	auto after_processed = std::make_shared<std::atomic<int>>(0);
 	support::server_fixture fixture(server::server_builder()
 	                                    .get<"/close">([](const request &) -> response {
@@ -661,7 +622,7 @@ TYPED_TEST(HttpConnectionAndErrorIntegrationTest, ConnectionClosedServerSideShou
 		                                    resp.keep_alive(false);
 		                                    return resp;
 	                                    })
-	                                    .template get<"/after">([after_processed](const request &) -> response {
+	                                    .get<"/after">([after_processed](const request &) -> response {
 		                                    after_processed->fetch_add(1, std::memory_order_acq_rel);
 		                                    return response::ok(body_builder().set("route", "after").build());
 	                                    }));
@@ -681,7 +642,7 @@ TYPED_TEST(HttpConnectionAndErrorIntegrationTest, ConnectionClosedServerSideShou
 	EXPECT_EQ(after_processed->load(std::memory_order_acquire), 0);
 }
 
-TYPED_TEST(HttpConnectionAndErrorIntegrationTest, AsyncCloseRequestBlocksFasterSyncRequestsAfter) {
+TEST(HttpConnectionAndErrorIntegrationTest, AsyncCloseRequestBlocksFasterSyncRequestsAfter) {
 	auto after_processed = std::make_shared<std::atomic<int>>(0);
 	support::server_fixture fixture(warp::server::server_builder()
 	                                    .get<"/close">([](const request &) -> awaitable<response> {
@@ -690,11 +651,10 @@ TYPED_TEST(HttpConnectionAndErrorIntegrationTest, AsyncCloseRequestBlocksFasterS
 		                                    response.keep_alive(false);
 		                                    co_return response;
 	                                    })
-	                                    .template get<"/after">([after_processed](const request &) -> response {
+	                                    .get<"/after">([after_processed](const request &) -> response {
 		                                    after_processed->fetch_add(1, std::memory_order_acq_rel);
 		                                    return response::ok(body_builder().set("route", "after").build());
-	                                    }),
-	                                TypeParam {});
+	                                    }));
 
 	auto client = support::connect_client(fixture.port);
 	const auto payload = support::make_get_request("/close") + support::make_get_request("/after");
@@ -711,8 +671,7 @@ TYPED_TEST(HttpConnectionAndErrorIntegrationTest, AsyncCloseRequestBlocksFasterS
 	EXPECT_EQ(after_processed->load(std::memory_order_acquire), 1);
 }
 
-TYPED_TEST(HttpConnectionAndErrorIntegrationTest,
-           CoroutineServerSideCloseLeavesOutstandingReadThatConsumesLateRequest) {
+TEST(HttpConnectionAndErrorIntegrationTest, ServerSideClosePreventsDispatchOfLateRequest) {
 	auto after_processed = std::make_shared<std::atomic<int>>(0);
 
 	support::server_fixture fixture(warp::server::server_builder()
@@ -722,11 +681,10 @@ TYPED_TEST(HttpConnectionAndErrorIntegrationTest,
 		                                    response.keep_alive(false);
 		                                    co_return response;
 	                                    })
-	                                    .template get<"/after">([after_processed](const request &) -> response {
+	                                    .get<"/after">([after_processed](const request &) -> response {
 		                                    after_processed->fetch_add(1, std::memory_order_acq_rel);
 		                                    return response::ok(body_builder().set("route", "after").build());
-	                                    }),
-	                                TypeParam {});
+	                                    }));
 
 	auto client = support::connect_client(fixture.port);
 	support::send_requests(*client, support::make_get_request("/close"));
@@ -750,7 +708,7 @@ TYPED_TEST(HttpConnectionAndErrorIntegrationTest,
 	EXPECT_EQ(after_processed->load(std::memory_order_acquire), 0);
 }
 
-TYPED_TEST(HttpConnectionAndErrorIntegrationTest, StopCalledFromIoWorkerThreadDoesNotDeadlock) {
+TEST(HttpConnectionAndErrorIntegrationTest, StopCalledFromIoWorkerThreadDoesNotDeadlock) {
 	auto stop_returned = std::make_shared<std::atomic<bool>>(false);
 	auto controller = std::make_shared<std::optional<warp::server::server::controller>>();
 
@@ -759,8 +717,7 @@ TYPED_TEST(HttpConnectionAndErrorIntegrationTest, StopCalledFromIoWorkerThreadDo
 		    controller->value().stop();
 		    stop_returned->store(true, std::memory_order_release);
 		    return response::ok(body_builder().set("route", "stop").build());
-	    }),
-	    TypeParam {});
+	    }));
 	*controller = fixture.server.get_controller();
 
 	auto client = support::connect_client(fixture.port);
@@ -773,43 +730,5 @@ TYPED_TEST(HttpConnectionAndErrorIntegrationTest, StopCalledFromIoWorkerThreadDo
 
 	EXPECT_TRUE(stop_returned->load(std::memory_order_acquire));
 }
-
-// Uncomment once uncaught exception handling is configurable
-// TEST_P(HttpConnectionAndErrorIntegrationTest, UncaughtExceptionShouldCauseConnectionClosedServerSide) {
-// 	support::server_fixture fixture(
-// 		warp::server::server_builder()
-// 			.event_loop(event_loop_mode::callbacks)
-// 			.get("/close",
-// 				 [](const request &) -> response {
-// 				 	 throw std::runtime_error("UncaughtExceptionShouldCauseConnectionClosedServerSide");
-// 					 return response::ok(body_builder().set("status", "good").build());
-// 				 })
-// 			.get("/after", [](const request &) -> response {
-// 				return response::ok(body_builder().set("route", "after").build());
-// 			}));
-//
-// 	auto client = support::connect_client(fixture.port);
-// 	const auto payload = support::make_get_request("/close", "keep-alive") + support::make_get_request("/after",
-// "keep-alive"); 	support::send_requests(*client, payload);
-//
-// 	const auto response = support::read_response(*client);
-// 	EXPECT_FALSE(response.keep_alive());
-// 	const auto body = support::parse_object_body(response);
-// 	EXPECT_EQ(response.result(), http::status::internal_server_error);
-//
-// 	EXPECT_THAT(
-// 		[&]() { body.at("status"); },
-// 		Throws<boost::system::system_error>(
-// 			Property(&boost::system::system_error::code, boost::json::error::not_found)
-// 		)
-// 	);
-//
-// 	EXPECT_THAT(
-// 		[c = client.get()]() { support::read_response(*c); },
-// 		Throws<boost::system::system_error>(
-// 			Property(&boost::system::system_error::code, boost::asio::error::eof)
-// 		)
-// 	);
-// }
 
 } // namespace warp::tests

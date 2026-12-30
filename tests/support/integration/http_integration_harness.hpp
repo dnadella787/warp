@@ -16,7 +16,6 @@
 #include <memory>
 #include <string>
 #include <string_view>
-#include <type_traits>
 
 #include "warp/warp.hpp"
 #include "warp/server/server_builder.hpp"
@@ -34,13 +33,6 @@ using http_response = http::response<http::string_body>;
 struct server_fixture {
 	explicit server_fixture(warp::server::server_builder builder);
 
-	template <event_loop_mode Mode>
-	explicit server_fixture(warp::server::server_builder builder, std::integral_constant<event_loop_mode, Mode>)
-	    : port(reserve_port()),
-	      server(builder.address("127.0.0.1").port(port).worker_threads(4).template build<Mode>()) {
-		server.run(false);
-	}
-
 	~server_fixture();
 
 	std::uint16_t port;
@@ -49,9 +41,6 @@ struct server_fixture {
 private:
 	static std::uint16_t reserve_port();
 };
-
-template <event_loop_mode Mode>
-using event_loop_mode_tag = std::integral_constant<event_loop_mode, Mode>;
 
 struct client_connection {
 	asio::io_context ioc;
@@ -94,7 +83,5 @@ boost::json::object parse_object_body(const http_response &response);
 warp::ssl::ssl_config make_test_server_ssl_config();
 
 asio::awaitable<response> delayed_ok_response(std::chrono::milliseconds delay, std::function<std::string()> body_fn);
-
-const char *event_loop_mode_name(event_loop_mode mode);
 
 } // namespace warp::tests::integration_support

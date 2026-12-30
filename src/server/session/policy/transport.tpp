@@ -1,13 +1,8 @@
 #pragma once
 
 #include <chrono>
-#include <type_traits>
 
-#include <boost/asio/co_spawn.hpp>
-#include <boost/asio/detached.hpp>
 #include <boost/asio/dispatch.hpp>
-#include <boost/asio/use_awaitable.hpp>
-#include <boost/beast/core/bind_handler.hpp>
 
 namespace warp::server {
 
@@ -16,31 +11,12 @@ namespace warp::server {
 	       ec == boost::asio::error::not_connected || ec == ssl::error::stream_truncated;
 }
 
-template <callback_event_loop_http_session Session>
-void http_session_io_starter::start(Session &session) {
-	boost::asio::dispatch(
-	    session.stream_.get_executor(),
-	    beast::bind_front_handler(&Session::do_read, session.shared_from_this()));
-}
-
-template <coroutine_event_loop_http_session Session>
-void http_session_io_starter::start(Session &session) {
-	boost::asio::co_spawn(
-	    session.stream_.get_executor(),
-	    [self = session.shared_from_this()]() -> boost::asio::awaitable<void> { co_await self->read_loop(); },
-	    boost::asio::detached);
-	boost::asio::co_spawn(
-	    session.stream_.get_executor(),
-	    [self = session.shared_from_this()]() -> boost::asio::awaitable<void> { co_await self->write_loop(); },
-	    boost::asio::detached);
-}
-
-template <warp_http_session Session>
+template <typename Session>
 void plain_session_transport::start(Session &session) {
-	http_session_io_starter::start(session);
+	session.start_io();
 }
 
-template <warp_http_session Session>
+template <typename Session>
 void plain_session_transport::graceful_shutdown(Session &session) {
 	abort(session.stream_);
 }
@@ -49,7 +25,7 @@ inline bool plain_session_transport::should_treat_read_error_as_eof(const beast:
 	return false;
 }
 
-template <warp_http_session Session>
+template <typename Session>
 void tls_session_transport::start(Session &session) {
 	boost::asio::dispatch(session.stream_.get_executor(), [self = session.shared_from_this()]() {
 		beast::get_lowest_layer(self->stream_).expires_after(std::chrono::seconds(30));
@@ -59,12 +35,12 @@ void tls_session_transport::start(Session &session) {
 				return;
 			}
 
-			http_session_io_starter::start(*self);
+			self->start_io();
 		});
 	});
 }
 
-template <warp_http_session Session>
+template <typename Session>
 void tls_session_transport::graceful_shutdown(Session &session) {
 	// 5 sec timeout for peer close_notify.
 	auto self = session.shared_from_this();

@@ -7,7 +7,7 @@ Warp is licensed under the [MIT License](LICENSE).
 The current tree includes:
 
 - an HTTP server builder with sync and coroutine route handlers
-- callback and coroutine internal event-loop implementations
+- one coroutine event loop for HTTP and TLS
 - request parsing helpers for path, query, header, and JSON body access
 - query-aware routing shared across runtime, typed, and generated endpoints
 - an optional PostgreSQL integration layer
@@ -118,6 +118,7 @@ auto make_server(std::shared_ptr<users> service) {
 ```
 
 Warp parses the integer before calling `remove`. Invalid input returns 400. Success returns an empty 204.
+Use `.build()` for every server. Synchronous handlers run inline on the connection strand.
 The same registration supports coroutine handlers returning `warp::awaitable<delete_user_response>`.
 Use `http::handler_result<delete_user_response>` when a handler can also return a raw HTTP error.
 
@@ -166,7 +167,7 @@ Generate headers:
 Example:
 
 ```cpp
-.get("/db/{id}",
+.get<"/db/{id}">(
      [db_pool](warp::request req) -> warp::awaitable<warp::response> {
          auto id = req.path_param("id").value_or("");
          if (!is_integer(id)) {
@@ -289,7 +290,7 @@ Expected JSON for the query-string example:
 
 ### Benchmarking
 
-Warp includes a Google Benchmark target for comparing callback and coroutine event-loop overhead under sustained concurrent load.
+Compare synchronous, immediately completing and suspended handlers over HTTP and TLS with Google Benchmark.
 
 ```bash
 cmake -S . -B build \

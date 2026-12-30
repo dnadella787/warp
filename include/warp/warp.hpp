@@ -5,7 +5,6 @@
 
 #include "logging/logger.hpp"
 #include "http/http.hpp"
-#include "http/event_loop_mode.hpp"
 #include "http/response_builder.hpp"
 
 namespace warp {
@@ -19,5 +18,4 @@ template <typename T>
 using awaitable = http::awaitable<T>;
 using sync_handler = http::sync_handler;
 using async_handler = http::async_handler;
-using event_loop_mode = http::event_loop_mode;
 } // namespace warp

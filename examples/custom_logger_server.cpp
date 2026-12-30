@@ -33,7 +33,7 @@ int main() {
 		                  warp::log::info("Received request for /ping");
 		                  return warp::response::ok(warp::body_builder().set("name", "pong").build());
 	                  })
-	                  .build<warp::event_loop_mode::coroutines>();
+	                  .build();
 
 	warp::log::info("Custom logger example server listening on http://127.0.0.1:8080");
 	warp::log::info("Logs will be written to stdout and warp-custom-server.log with info-level flushing enabled");

@@ -130,13 +130,11 @@ set(warp_http_sources
         src/logging/logger.cpp
         src/server/server.cpp
         src/server/server_builder.cpp
-        src/server/server_impl.hpp
+        src/server/server_impl.cpp
         src/ssl/ssl_context_provider.cpp
         src/server/session/policy/transport.cpp
-        src/server/session/callback_http_session.hpp
-        src/server/session/coroutine_http_session.hpp
-        src/server/listener/callback_listener.cpp
-        src/server/listener/coroutine_listener.cpp
+        src/server/session/http_session.hpp
+        src/server/listener/http_listener.cpp
         src/server/router/registry.cpp)
 
 set(warp_db_postgres_sources
@@ -285,7 +283,6 @@ set(warp_public_headers
     include/warp/http/detail/type_traits.hpp
     include/warp/http/detail/url_component_decode.hpp
     include/warp/http/endpoint.hpp
-    include/warp/http/event_loop_mode.hpp
     include/warp/http/http.hpp
     include/warp/logging/logger.hpp
     include/warp/logging/sink.hpp

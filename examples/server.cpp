@@ -99,7 +99,7 @@ int main() {
 
 		        co_return warp::response::ok(warp::body_builder().set("exchange_name", result.value(0, 1)).build());
 	        })
-	        .build<warp::event_loop_mode::callbacks>();
+	        .build();
 	warp::log::info("Warp example server running on {}://127.0.0.1:8080", scheme);
 	warp::log::info("Set WARP_DB_USER / WARP_DB_PASSWORD / WARP_DB_NAME to try GET /db/{{id}}");
 	warp::log::info("Changing the default logger after build() does not retarget this server.");

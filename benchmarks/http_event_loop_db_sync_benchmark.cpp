@@ -25,20 +25,9 @@ constexpr std::string_view request_payload = "GET /db/exchanges/nyse HTTP/1.1\r\
                                              "Connection: keep-alive\r\n"
                                              "\r\n";
 
-const char *mode_benchmark_name(event_loop_mode mode) {
-	switch (mode) {
-	case event_loop_mode::callbacks:
-		return "BM_CallbackEventLoop_SyncDbRoundTrip";
-	case event_loop_mode::coroutines:
-		return "BM_CoroutineEventLoop_SyncDbRoundTrip";
-	}
-	return "BM_UnknownEventLoop_SyncDbRoundTrip";
-}
-
-template <event_loop_mode Mode>
 void register_sync_db_round_trip_case(std::size_t concurrency) {
 	const auto options = load_test_options_for_concurrency(concurrency);
-	const auto name = std::string(mode_benchmark_name(Mode)) + "/concurrency:" + std::to_string(concurrency);
+	const auto name = "BM_SyncDbRoundTrip/concurrency:" + std::to_string(concurrency);
 	benchmark::RegisterBenchmark(
 	    name,
 	    [options](benchmark::State &state) {
@@ -64,8 +53,7 @@ void register_sync_db_round_trip_case(std::size_t concurrency) {
 				                                .set("exchange_code", std::string(result.value(0, 0)))
 				                                .set("exchange_name", std::string(result.value(0, 1)))
 				                                .build());
-			        }),
-			        event_loop_mode_tag<Mode> {});
+			        }));
 			    state.SetLabel(format_load_test_configuration(options.client_threads));
 			    run_load_test_benchmark(state, server.port, request_payload, options);
 			    db_pool->close();
@@ -82,8 +70,7 @@ void register_sync_db_round_trip_case(std::size_t concurrency) {
 
 void register_sync_db_round_trip_benchmarks() {
 	for (const auto concurrency : benchmark_concurrency_levels()) {
-		register_sync_db_round_trip_case<event_loop_mode::callbacks>(concurrency);
-		register_sync_db_round_trip_case<event_loop_mode::coroutines>(concurrency);
+		register_sync_db_round_trip_case(concurrency);
 	}
 }
 

@@ -1,7 +1,6 @@
 #include "warp/server/server.hpp"
 
-#include <algorithm>
-#include <memory>
+#include <utility>
 
 #include "server_impl.hpp"
 
@@ -12,7 +11,7 @@ server::~server() {
 	stop();
 }
 
-server::server(std::shared_ptr<impl_base> impl) : impl_(std::move(impl)) {
+server::server(std::shared_ptr<server_impl> impl) : impl_(std::move(impl)) {
 }
 server::server(server &&) noexcept = default;
 server &server::operator=(server &&) noexcept = default;
@@ -31,7 +30,7 @@ server::controller server::get_controller() const {
 	return controller {impl_};
 }
 
-server::controller::controller(const std::shared_ptr<impl_base> &impl) : impl_(impl) {
+server::controller::controller(const std::shared_ptr<server_impl> &impl) : impl_(impl) {
 }
 
 void server::controller::stop() {

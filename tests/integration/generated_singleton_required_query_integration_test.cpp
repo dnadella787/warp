@@ -38,28 +38,13 @@ private:
 	std::atomic<int> handler_calls_ {0};
 };
 
-template <typename ModeTag>
-class GeneratedSingletonRequiredQueryIntegrationTest : public ::testing::Test {};
-
-using EventLoopModes = ::testing::Types<support::event_loop_mode_tag<event_loop_mode::callbacks>,
-                                        support::event_loop_mode_tag<event_loop_mode::coroutines>>;
-
-struct EventLoopModeNames {
-	template <typename ModeTag>
-	static std::string GetName(int) {
-		return support::event_loop_mode_name(ModeTag::value);
-	}
-};
-
-TYPED_TEST_SUITE(GeneratedSingletonRequiredQueryIntegrationTest, EventLoopModes, EventLoopModeNames);
-
-TYPED_TEST(GeneratedSingletonRequiredQueryIntegrationTest, MissingRequiredQueryMissesRoutingForSingletonEndpoint) {
+TEST(GeneratedSingletonRequiredQueryIntegrationTest, MissingRequiredQueryMissesRoutingForSingletonEndpoint) {
 	auto service = std::make_shared<generated_singleton_required_query_resource>();
 	generated::reports_api_routes<generated_singleton_required_query_resource> routes(service);
 
 	std::optional<support::server_fixture> fixture;
 	try {
-		fixture.emplace(warp::server::server_builder().register_resource(routes), TypeParam {});
+		fixture.emplace(warp::server::server_builder().register_resource(routes));
 	} catch (const std::exception &ex) {
 		if (std::string(ex.what()).find("Operation not permitted") != std::string::npos) {
 			GTEST_SKIP() << ex.what();

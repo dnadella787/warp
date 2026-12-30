@@ -40,26 +40,10 @@ server_builder &server_builder::add_job(job::background_job job) {
 	return *this;
 }
 
-template <http::event_loop_mode Mode>
 server server_builder::build() const {
-	return make_server<Mode>();
+	return server {std::make_shared<server::server_impl>(address_, port_, workers_, routes_, ssl_config_, jobs_,
+	                                                     req_interceptors_, resp_interceptors_,
+	                                                     logger_.value_or(log::default_logger()))};
 }
-
-template <http::event_loop_mode Mode>
-[[nodiscard]] server server_builder::make_server() const {
-	return server {make_impl<Mode>()};
-}
-
-template <http::event_loop_mode Mode>
-[[nodiscard]] std::shared_ptr<server::impl_base> server_builder::make_impl() const {
-	return std::make_shared<server::server_impl<Mode>>(address_, port_, workers_, routes_, ssl_config_, jobs_,
-	                                                   req_interceptors_, resp_interceptors_,
-	                                                   logger_.value_or(log::default_logger()));
-}
-
-// tell the compiler to instantiate these concrete specializations, otherwise we would need the entire
-// templated impl in .hpp file in include dir which we want to hide from user
-template server server_builder::build<http::event_loop_mode::callbacks>() const;
-template server server_builder::build<http::event_loop_mode::coroutines>() const;
 
 } // namespace warp::server

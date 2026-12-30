@@ -170,7 +170,7 @@ int main() {
 The [C++ items API](../examples/typed_items.hpp) and [items YAML](../examples/codegen/items_api.yaml)
 define the same two routes. `POST /items/42?publish=true` takes an `x-trace` header and a JSON string body.
 `GET /health` returns an empty 204. The [integration tests](../tests/integration/typed_endpoint_integration_test.cpp)
-exercise both definitions in both event loop modes.
+exercise both definitions on the same HTTP session implementation.
 
 ### Define contracts in C++
 

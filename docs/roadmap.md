@@ -14,7 +14,7 @@ Follow steps **01–16 in order** unless the project owner changes priorities. T
 | 08 | Production operations | [#44 — Add liveness, readiness and dependency health checks](https://github.com/dnadella787/warp/issues/44) |
 | 09 | Validation and middleware | [#45 — Validate string request body fields against regex patterns in codegen](https://github.com/dnadella787/warp/issues/45) |
 | 10 | Validation and middleware | [#46 — Match request and response interceptors by path and regex](https://github.com/dnadella787/warp/issues/46) |
-| 11 | Architecture | [#47 — Evaluate consolidating the callback and coroutine HTTP sessions](https://github.com/dnadella787/warp/issues/47) |
+| 11 | Architecture | [#47 — Consolidate HTTP sessions into a single coroutine event loop](https://github.com/dnadella787/warp/issues/47) |
 | 12 | Architecture | [#48 — Remove Boost.Beast types from Warp’s public HTTP interface](https://github.com/dnadella787/warp/issues/48) |
 | 13 | SDK | [#49 — Implement an HTTP/1.1 client for typed endpoints](https://github.com/dnadella787/warp/issues/49) |
 | 14 | SDK | [#50 — Generate a typed client SDK from the YAML API specification](https://github.com/dnadella787/warp/issues/50) |
@@ -23,5 +23,5 @@ Follow steps **01–16 in order** unless the project owner changes priorities. T
 
 ## Design decisions
 
-- **Session model (11)**. Compare the two session implementations before deciding whether to consolidate them. Keep both synchronous and asynchronous handler APIs.
+- **Session model (11)**. Step 11 was taken ahead of steps 03–10. Warp uses one coroutine session for HTTP and TLS. Synchronous handlers run inline and asynchronous handlers can suspend independently. See the [evaluation](benchmarking.md).
 - **Protocol boundary (12, 15, 16)**. Keep Boost.Beast behind Warp’s public HTTP API. Use it for HTTP/1.1 and WebSocket upgrades, then extend it with native HTTP/2 framing, HPACK and stream management. Do not introduce nghttp2 directly, transitively or through a wrapper.

@@ -35,14 +35,14 @@ struct items {
 	}
 };
 
-template <typename Create, typename Health, warp::event_loop_mode Mode>
+template <typename Create, typename Health>
 void check_endpoints() {
 	warp::server::server_builder builder;
 	auto service = std::make_shared<items<Create>>();
 	std::weak_ptr observed = service;
 	builder.route<Create>(std::move(service), &items<Create>::create);
 	builder.route<Health>([](typename Health::request_type) noexcept { return typename Health::response_type {}; });
-	support::server_fixture fixture(std::move(builder), support::event_loop_mode_tag<Mode> {});
+	support::server_fixture fixture(std::move(builder));
 	auto client = support::connect_client(fixture.port);
 	auto post = [&](std::string target, std::string body = R"("book")", std::string type = "application/json",
 	                std::string trace = "x-trace: abc\r\n") {
@@ -81,20 +81,12 @@ void check_endpoints() {
 	EXPECT_FALSE(health.keep_alive());
 }
 
-template <typename Mode>
-class TypedEndpointIntegrationTest : public ::testing::Test {};
-using modes = ::testing::Types<support::event_loop_mode_tag<warp::event_loop_mode::callbacks>,
-                               support::event_loop_mode_tag<warp::event_loop_mode::coroutines>>;
-TYPED_TEST_SUITE(TypedEndpointIntegrationTest, modes);
-
-TYPED_TEST(TypedEndpointIntegrationTest, Handwritten) {
-	check_endpoints<handwritten_items::items_create_endpoint_spec, handwritten_items::items_health_endpoint_spec,
-	                TypeParam::value>();
+TEST(TypedEndpointIntegrationTest, Handwritten) {
+	check_endpoints<handwritten_items::items_create_endpoint_spec, handwritten_items::items_health_endpoint_spec>();
 }
 
-TYPED_TEST(TypedEndpointIntegrationTest, Generated) {
-	check_endpoints<generated_items::items_create_endpoint_spec, generated_items::items_health_endpoint_spec,
-	                TypeParam::value>();
+TEST(TypedEndpointIntegrationTest, Generated) {
+	check_endpoints<generated_items::items_create_endpoint_spec, generated_items::items_health_endpoint_spec>();
 }
 
 } // namespace

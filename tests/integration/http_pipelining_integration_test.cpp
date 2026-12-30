@@ -14,22 +14,7 @@ namespace http = boost::beast::http;
 namespace support = integration_support;
 using namespace std::chrono_literals;
 
-template <typename ModeTag>
-class HttpPipeliningIntegrationTest : public ::testing::Test {};
-
-using EventLoopModes = ::testing::Types<support::event_loop_mode_tag<event_loop_mode::callbacks>,
-                                        support::event_loop_mode_tag<event_loop_mode::coroutines>>;
-
-struct EventLoopModeNames {
-	template <typename ModeTag>
-	static std::string GetName(int) {
-		return support::event_loop_mode_name(ModeTag::value);
-	}
-};
-
-TYPED_TEST_SUITE(HttpPipeliningIntegrationTest, EventLoopModes, EventLoopModeNames);
-
-TYPED_TEST(HttpPipeliningIntegrationTest, SlowThenFastPipelinedRequestsPreserveWireOrder) {
+TEST(HttpPipeliningIntegrationTest, SlowThenFastPipelinedRequestsPreserveWireOrder) {
 	auto slow_started = std::make_shared<std::atomic<bool>>(false);
 	auto fast_finished = std::make_shared<std::atomic<bool>>(false);
 
@@ -44,14 +29,13 @@ TYPED_TEST(HttpPipeliningIntegrationTest, SlowThenFastPipelinedRequestsPreserveW
 			            .build();
 		        });
 	        })
-	        .template get<"/fast">([slow_started, fast_finished](const request &) -> response {
+	        .get<"/fast">([slow_started, fast_finished](const request &) -> response {
 		        fast_finished->store(true, std::memory_order_release);
 		        return response::ok(body_builder()
 		                                .set("route", "fast")
 		                                .set("saw_slow_started", slow_started->load(std::memory_order_acquire))
 		                                .build());
-	        }),
-	    TypeParam {});
+	        }));
 
 	auto client = support::connect_client(fixture.port);
 	const auto payload = support::make_get_request("/slow") + support::make_get_request("/fast", "close");
@@ -71,12 +55,11 @@ TYPED_TEST(HttpPipeliningIntegrationTest, SlowThenFastPipelinedRequestsPreserveW
 	EXPECT_TRUE(support::read_until_eof(*client));
 }
 
-TYPED_TEST(HttpPipeliningIntegrationTest, TenPipelinedRequestsReturnInArrivalOrder) {
+TEST(HttpPipeliningIntegrationTest, TenPipelinedRequestsReturnInArrivalOrder) {
 	support::server_fixture fixture(
 	    warp::server::server_builder().get<"/echo/{id}">([](const request &req) -> response {
 		    return response::ok(body_builder().set("id", std::string(req.path_param("id").value_or(""))).build());
-	    }),
-	    TypeParam {});
+	    }));
 
 	std::string payload;
 	for (int i = 0; i < 10; ++i) {
@@ -95,7 +78,7 @@ TYPED_TEST(HttpPipeliningIntegrationTest, TenPipelinedRequestsReturnInArrivalOrd
 	EXPECT_TRUE(support::read_until_eof(*client));
 }
 
-TYPED_TEST(HttpPipeliningIntegrationTest, SlowThirdResponseDoesNotAllowLaterFastWritesToPassIt) {
+TEST(HttpPipeliningIntegrationTest, SlowThirdResponseDoesNotAllowLaterFastWritesToPassIt) {
 	auto fast_after_three = std::make_shared<std::atomic<int>>(0);
 
 	support::server_fixture fixture(
@@ -116,8 +99,7 @@ TYPED_TEST(HttpPipeliningIntegrationTest, SlowThirdResponseDoesNotAllowLaterFast
 		    }
 
 		    co_return response::ok(body_builder().set("id", id).build());
-	    }),
-	    TypeParam {});
+	    }));
 
 	std::string payload;
 	for (int i = 1; i <= 8; ++i)
@@ -138,7 +120,7 @@ TYPED_TEST(HttpPipeliningIntegrationTest, SlowThirdResponseDoesNotAllowLaterFast
 	EXPECT_TRUE(support::read_until_eof(*client));
 }
 
-TYPED_TEST(HttpPipeliningIntegrationTest, PipelineLimitReachedReadContinuesAfterPause) {
+TEST(HttpPipeliningIntegrationTest, PipelineLimitReachedReadContinuesAfterPause) {
 	support::server_fixture fixture(
 	    warp::server::server_builder()
 	        .get<"/slow/{id}">([](request req) -> awaitable<response> {
@@ -146,10 +128,9 @@ TYPED_TEST(HttpPipeliningIntegrationTest, PipelineLimitReachedReadContinuesAfter
 			        return body_builder().set("id", std::string(id)).build();
 		        });
 	        })
-	        .template get<"/fast/{id}">([](const request &req) -> response {
+	        .get<"/fast/{id}">([](const request &req) -> response {
 		        return response::ok(body_builder().set("id", std::string(req.path_param("id").value_or(""))).build());
-	        }),
-	    TypeParam {});
+	        }));
 
 	std::string payload;
 	for (int i = 0; i < 8; ++i) {

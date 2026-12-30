@@ -17,7 +17,7 @@ symbols. These are shared build costs, so there is no separate per-mode file siz
 Four server workers and eight client threads ran in the same process. Each client
 kept one request in flight on a persistent connection. Each case ran in a fresh
 process with three repetitions, each with 500 ms of warmup and 2 s of measurement.
-To reproduce the baseline, use the evaluation commit and run the following in Bash.
+To reproduce the baseline, use commit `95f1e73` and run the following in Bash.
 
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -Dwarp_BUILD_DB=ON \
@@ -86,6 +86,10 @@ more. A posted continuation measures scheduling overhead alone. Database I/O
 can dominate that cost and needs its own workload. Maintaining a single parser,
 pipeline and shutdown path is worth the measured tradeoff for Warp.
 
+With the same build settings, consolidation reduced `libwarp_http.dylib` to
+5,338,992 bytes and the benchmark executable to 1,957,744 bytes. The table
+compares the two original implementations. It does not measure the migrated build.
+
 ## Generated handler comparison
 
 This local Release comparison used the [users API](../examples/codegen/users_api.yaml) before the typed
@@ -113,6 +117,12 @@ Longer template symbols accounted for the increase in unstripped file size. The 
 machine code both shrank.
 
 ## Benchmark Target
+
+The current executable registers one case per handler, concurrency and transport.
+For example, use `--benchmark_filter='BM_RoundTrip/handler:suspended/.*tls:on'`
+to select suspended handlers over TLS. For the same load as the historical
+comparison above, use `for prefix in BM_; do` in the inner loop.
+
 
 Enable benchmarks at configure time:
 

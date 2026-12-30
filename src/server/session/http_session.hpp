@@ -14,34 +14,34 @@
 #include "policy/connection_close_policy.h"
 #include "policy/transport.h"
 #include "server/interceptors/interceptor_chain.h"
-#include "server/listener/traits.hpp"
+#include "server/router/route_runtime.hpp"
 #include "warp/warp.hpp"
 
 namespace warp::server {
 
 template <warp_session_transport Transport>
-class coroutine_http_session : public std::enable_shared_from_this<coroutine_http_session<Transport>> {
+class http_session : public std::enable_shared_from_this<http_session<Transport>> {
 public:
 	using stream_t = typename Transport::stream_type;
-	using route_runtime_t = typename event_loop_traits<event_loop_mode::coroutines, Transport>::route_runtime_type;
+	using route_runtime_t = route_runtime<http_session>;
 
-	coroutine_http_session(boost::asio::ip::tcp::socket &&socket, Transport transport, const route_runtime_t &routes,
-	                       const interceptor_chain<request> &req_chain, const interceptor_chain<response> &resp_chain,
-	                       log::logger logger);
+	http_session(boost::asio::ip::tcp::socket &&socket, Transport transport, const route_runtime_t &routes,
+	             const interceptor_chain<request> &req_chain, const interceptor_chain<response> &resp_chain,
+	             log::logger logger);
 
 	void start();
 	void dispatch_sync_handler(std::size_t sequence, const http::sync_handler &handler, http::request req);
 	void dispatch_async_handler(std::size_t sequence, const http::async_handler &handler, http::request req);
 
 private:
+	void start_io();
 	boost::asio::awaitable<void> read_loop();
 	boost::asio::awaitable<void> write_loop();
 	boost::asio::awaitable<void> wait_for_read_ready(std::chrono::steady_clock::time_point deadline);
 	boost::asio::awaitable<void> wait_for_write_ready();
 	void fail_transport_start(std::string_view stage, boost::beast::error_code ec);
-	static boost::asio::awaitable<void> run_async_handler(std::shared_ptr<coroutine_http_session> self,
-	                                                      std::size_t sequence, const http::async_handler &handler,
-	                                                      http::request req);
+	static boost::asio::awaitable<void> run_async_handler(std::shared_ptr<http_session> self, std::size_t sequence,
+	                                                      const http::async_handler &handler, http::request req);
 	void complete_request(std::size_t sequence, http::response response);
 	void notify_read_loop();
 	void notify_write_loop();
@@ -51,7 +51,6 @@ private:
 
 	friend struct plain_session_transport;
 	friend struct tls_session_transport;
-	friend struct http_session_io_starter;
 
 	[[no_unique_address]] Transport transport_;
 	stream_t stream_;
@@ -77,4 +76,4 @@ private:
 
 } // namespace warp::server
 
-#include "coroutine_http_session.tpp"
+#include "http_session.tpp"

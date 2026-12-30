@@ -57,34 +57,11 @@ public:
 	    : stream_(std::move(socket), *server_context), logger_(log::logger::default_logger()) {
 	}
 
-	void start() {
-	}
-
-	void dispatch_sync_handler(std::size_t, const http::sync_handler &, http::request) {
-	}
-
-	void dispatch_async_handler(std::size_t, const http::async_handler &, http::request) {
-	}
-
 	server::tls_session_transport::stream_type stream_;
 	log::logger logger_;
 };
 
 } // namespace
-
-} // namespace warp::tests
-
-namespace warp::server {
-
-template <>
-struct http_session_traits<tests::tls_shutdown_test_session> {
-	using transport_type = tls_session_transport;
-	static constexpr auto event_loop_mode = http::event_loop_mode::callbacks;
-};
-
-} // namespace warp::server
-
-namespace warp::tests {
 
 TEST(TlsTransportTest, GracefulShutdownTimesOutAndReleasesSessionWhenPeerWithholdsCloseNotify) {
 	asio::io_context server_ioc;

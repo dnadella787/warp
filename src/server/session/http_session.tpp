@@ -1,4 +1,4 @@
-#include "coroutine_http_session.hpp"
+#include "http_session.hpp"
 #include "policy/request_header.hpp"
 
 #include <boost/asio/co_spawn.hpp>
@@ -7,34 +7,42 @@
 #include <boost/asio/use_awaitable.hpp>
 #include <boost/beast/http.hpp>
 
-namespace beast = boost::beast;
-
 namespace warp::server {
 
 template <warp_session_transport Transport>
-coroutine_http_session<Transport>::coroutine_http_session(boost::asio::ip::tcp::socket &&socket, Transport transport,
-                                                          const route_runtime_t &routes,
-                                                          const interceptor_chain<request> &req_chain,
-                                                          const interceptor_chain<response> &resp_chain,
-                                                          log::logger logger)
+http_session<Transport>::http_session(boost::asio::ip::tcp::socket &&socket, Transport transport,
+                                      const route_runtime_t &routes, const interceptor_chain<request> &req_chain,
+                                      const interceptor_chain<response> &resp_chain, log::logger logger)
     : transport_(std::move(transport)), stream_(transport_.make_stream(std::move(socket))), routes_(routes),
       req_interceptor_chain_(req_chain), resp_interceptor_chain_(resp_chain), logger_(std::move(logger)),
       read_signal_(stream_.get_executor()), write_signal_(stream_.get_executor()) {
 }
 
 template <warp_session_transport Transport>
-void coroutine_http_session<Transport>::start() {
+void http_session<Transport>::start() {
 	Transport::start(*this);
 }
 
 template <warp_session_transport Transport>
-void coroutine_http_session<Transport>::fail_transport_start(std::string_view stage, boost::beast::error_code ec) {
-	logger_.error("error in coroutine_http_session during {}: {}", stage, ec.message());
+void http_session<Transport>::start_io() {
+	boost::asio::co_spawn(
+	    stream_.get_executor(),
+	    [self = this->shared_from_this()]() -> boost::asio::awaitable<void> { co_await self->read_loop(); },
+	    boost::asio::detached);
+	boost::asio::co_spawn(
+	    stream_.get_executor(),
+	    [self = this->shared_from_this()]() -> boost::asio::awaitable<void> { co_await self->write_loop(); },
+	    boost::asio::detached);
+}
+
+template <warp_session_transport Transport>
+void http_session<Transport>::fail_transport_start(std::string_view stage, boost::beast::error_code ec) {
+	logger_.error("error in http_session during {}: {}", stage, ec.message());
 	abort_transport();
 }
 
 template <warp_session_transport Transport>
-boost::asio::awaitable<void> coroutine_http_session<Transport>::read_loop() {
+boost::asio::awaitable<void> http_session<Transport>::read_loop() {
 	for (;;) {
 		while (!shutdown_started_ && !stop_reading_ && outstanding_requests_ >= pipeline_limit_)
 			co_await wait_for_read_ready(std::chrono::steady_clock::time_point::max());
@@ -92,7 +100,7 @@ boost::asio::awaitable<void> coroutine_http_session<Transport>::read_loop() {
 				++outstanding_requests_;
 				notify_write_loop();
 			} else {
-				logger_.error("error in coroutine_http_session during read_loop: {}", ec.message());
+				logger_.error("error in http_session during read_loop: {}", ec.message());
 				abort_transport();
 			}
 			co_return;
@@ -121,7 +129,7 @@ boost::asio::awaitable<void> coroutine_http_session<Transport>::read_loop() {
 }
 
 template <warp_session_transport Transport>
-boost::asio::awaitable<void> coroutine_http_session<Transport>::write_loop() {
+boost::asio::awaitable<void> http_session<Transport>::write_loop() {
 	for (;;) {
 		std::map<std::size_t, pending_write>::iterator it;
 		while (!shutdown_started_) {
@@ -146,7 +154,7 @@ boost::asio::awaitable<void> coroutine_http_session<Transport>::write_loop() {
 		co_await beast::http::async_write(stream_, it->second.response,
 		                                  boost::asio::redirect_error(boost::asio::use_awaitable, ec));
 		if (ec) {
-			logger_.error("error in coroutine_http_session during write_loop: {}", ec.message());
+			logger_.error("error in http_session during write_loop: {}", ec.message());
 			abort_transport();
 			co_return;
 		}
@@ -175,7 +183,7 @@ boost::asio::awaitable<void> coroutine_http_session<Transport>::write_loop() {
 
 template <warp_session_transport Transport>
 boost::asio::awaitable<void>
-coroutine_http_session<Transport>::wait_for_read_ready(std::chrono::steady_clock::time_point deadline) {
+http_session<Transport>::wait_for_read_ready(std::chrono::steady_clock::time_point deadline) {
 	read_signal_.expires_at(deadline);
 	beast::error_code ec;
 	co_await read_signal_.async_wait(boost::asio::redirect_error(boost::asio::use_awaitable, ec));
@@ -185,25 +193,25 @@ coroutine_http_session<Transport>::wait_for_read_ready(std::chrono::steady_clock
 }
 
 template <warp_session_transport Transport>
-void coroutine_http_session<Transport>::notify_read_loop() {
+void http_session<Transport>::notify_read_loop() {
 	read_signal_.cancel();
 }
 
 template <warp_session_transport Transport>
-boost::asio::awaitable<void> coroutine_http_session<Transport>::wait_for_write_ready() {
+boost::asio::awaitable<void> http_session<Transport>::wait_for_write_ready() {
 	write_signal_.expires_at(boost::asio::steady_timer::time_point::max());
 	beast::error_code ec;
 	co_await write_signal_.async_wait(boost::asio::redirect_error(boost::asio::use_awaitable, ec));
 }
 
 template <warp_session_transport Transport>
-void coroutine_http_session<Transport>::notify_write_loop() {
+void http_session<Transport>::notify_write_loop() {
 	write_signal_.cancel();
 }
 
 template <warp_session_transport Transport>
-void coroutine_http_session<Transport>::dispatch_sync_handler(std::size_t sequence, const http::sync_handler &handler,
-                                                              http::request req) {
+void http_session<Transport>::dispatch_sync_handler(std::size_t sequence, const http::sync_handler &handler,
+                                                    http::request req) {
 	response resp;
 	try {
 		if (auto intercepted = req_interceptor_chain_.run(req); intercepted.has_value()) {
@@ -219,8 +227,8 @@ void coroutine_http_session<Transport>::dispatch_sync_handler(std::size_t sequen
 }
 
 template <warp_session_transport Transport>
-void coroutine_http_session<Transport>::dispatch_async_handler(std::size_t sequence, const http::async_handler &handler,
-                                                               http::request req) {
+void http_session<Transport>::dispatch_async_handler(std::size_t sequence, const http::async_handler &handler,
+                                                     http::request req) {
 	boost::asio::co_spawn(stream_.get_executor(),
 	                      run_async_handler(this->shared_from_this(), sequence, handler, std::move(req)),
 	                      boost::asio::detached);
@@ -228,8 +236,8 @@ void coroutine_http_session<Transport>::dispatch_async_handler(std::size_t seque
 
 template <warp_session_transport Transport>
 boost::asio::awaitable<void>
-coroutine_http_session<Transport>::run_async_handler(std::shared_ptr<coroutine_http_session> self, std::size_t sequence,
-                                                     const http::async_handler &handler, http::request req) {
+http_session<Transport>::run_async_handler(std::shared_ptr<http_session> self, std::size_t sequence,
+                                           const http::async_handler &handler, http::request req) {
 	response resp;
 	try {
 		if (auto intercepted = self->req_interceptor_chain_.run(req); intercepted.has_value()) {
@@ -245,13 +253,13 @@ coroutine_http_session<Transport>::run_async_handler(std::shared_ptr<coroutine_h
 }
 
 template <warp_session_transport Transport>
-void coroutine_http_session<Transport>::complete_request(std::size_t sequence, http::response response) {
+void http_session<Transport>::complete_request(std::size_t sequence, http::response response) {
 	if (shutdown_started_)
 		return;
 
 	auto ctx_it = request_ctxs_.find(sequence);
 	if (ctx_it == request_ctxs_.end())
-		return logger_.error("error in coroutine_http_session during on_handler_complete{{req_ctx.find}}: {}",
+		return logger_.error("error in http_session during on_handler_complete{{req_ctx.find}}: {}",
 		                     "context could not be found in session map on completion");
 
 	if (!close_policy_.should_drop_response(ctx_it->second)) {
@@ -280,7 +288,7 @@ void coroutine_http_session<Transport>::complete_request(std::size_t sequence, h
 }
 
 template <warp_session_transport Transport>
-void coroutine_http_session<Transport>::graceful_shutdown() {
+void http_session<Transport>::graceful_shutdown() {
 	if (shutdown_started_)
 		return;
 	shutdown_started_ = true;
@@ -290,7 +298,7 @@ void coroutine_http_session<Transport>::graceful_shutdown() {
 }
 
 template <warp_session_transport Transport>
-void coroutine_http_session<Transport>::abort_transport() {
+void http_session<Transport>::abort_transport() {
 	if (shutdown_started_)
 		return;
 	shutdown_started_ = true;
@@ -300,7 +308,7 @@ void coroutine_http_session<Transport>::abort_transport() {
 }
 
 template <warp_session_transport Transport>
-void coroutine_http_session<Transport>::finish_request(std::size_t sequence) {
+void http_session<Transport>::finish_request(std::size_t sequence) {
 	request_ctxs_.erase(sequence);
 	--outstanding_requests_;
 }
