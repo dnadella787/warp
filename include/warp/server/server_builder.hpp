@@ -98,6 +98,9 @@ public:
 		if (!service) {
 			throw std::invalid_argument("service must not be null");
 		}
+		if (member == nullptr) {
+			throw std::invalid_argument("member function must not be null");
+		}
 		return route<Endpoint>(std::bind_front(member, std::move(service)));
 	}
 

@@ -80,6 +80,7 @@ Schema rules:
 - Path parameters must be present in both the route path and the request parameter list
 - Validation rules are supported on request parameters and request JSON body fields:
   `min`, `max`, `min_length`, `max_length`
+- Double bounds retain round-trip precision in generated C++ for both parameters and JSON fields.
 - Invalid rule/type combinations and inverted ranges are rejected during model normalization
 - Nullable schemas are reserved for future support and currently rejected during model normalization
 - Generated type names and route-adapter aliases use `snake_case`
@@ -259,7 +260,7 @@ int main() {
 }
 ```
 
-The builder retains the service and rejects a null owner during registration. For an overloaded method,
+The builder retains the service and rejects a null owner or member pointer during registration. For an overloaded method,
 select the signature explicitly, for example
 `static_cast<health_endpoint::response_type (items_service::*)(health_endpoint::request_type) const noexcept>(&items_service::health)`.
 A free function with the same request and result types works in place of a lambda.

@@ -6,9 +6,21 @@ resources:
         method: POST
         path: /batches
         request:
+          parameters:
+            - name: threshold
+              in: query
+              type: double
+              required: false
+              min: 0.12345671
+              max: 0.12345679
           body:
             type: object
             fields:
+              - name: score
+                type: double
+                required: false
+                min: 0.12345671
+                max: 0.12345679
               - name: items
                 type: array
                 items:

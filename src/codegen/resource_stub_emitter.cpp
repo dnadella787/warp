@@ -1,4 +1,5 @@
 #include "resource_stub_emitter.hpp"
+#include "codegen/cpp_literals.hpp"
 
 #include <optional>
 #include <stdexcept>
@@ -14,47 +15,6 @@ namespace {
 void append_line(std::string &output, const std::string &line = {}) {
 	output.append(line);
 	output.push_back('\n');
-}
-
-std::string escape_cpp_string_literal_contents(std::string_view value) {
-	std::string out;
-	out.reserve(value.size());
-	for (char c : value) {
-		switch (c) {
-		case '\\':
-			out.append("\\\\");
-			break;
-		case '"':
-			out.append("\\\"");
-			break;
-		case '\n':
-			out.append("\\n");
-			break;
-		case '\r':
-			out.append("\\r");
-			break;
-		case '\t':
-			out.append("\\t");
-			break;
-		default: {
-			const auto uc = static_cast<unsigned char>(c);
-			if (uc < 0x20) {
-				static constexpr char hex[] = "0123456789ABCDEF";
-				out.append("\\x");
-				out.push_back(hex[(uc >> 4) & 0xF]);
-				out.push_back(hex[uc & 0xF]);
-			} else {
-				out.push_back(c);
-			}
-			break;
-		}
-		}
-	}
-	return out;
-}
-
-std::string cpp_string_literal(std::string_view value) {
-	return "\"" + escape_cpp_string_literal_contents(value) + "\"";
 }
 
 std::string method_expression(http_method method) {
@@ -114,11 +74,6 @@ std::string request_validator_name(const endpoint_model &endpoint) {
 
 std::string schema_validator_name(std::string_view schema_name) {
 	return std::string(schema_name) + "_validator";
-}
-
-template <typename T>
-std::string numeric_literal(T value) {
-	return std::to_string(value);
 }
 
 template <typename Fn>
@@ -275,14 +230,14 @@ std::string binding_expression(const std::string &request_type, const parameter_
 	const auto source_name = cpp_string_literal(parameter_wire_name(parameter));
 	switch (parameter.location) {
 	case parameter_location::path:
-		return "warp::http::path_field_binding<&" + request_type + "::" + parameter.member_name + ", " +
-		       source_name + ">";
+		return "warp::http::path_field_binding<&" + request_type + "::" + parameter.member_name + ", " + source_name +
+		       ">";
 	case parameter_location::query:
-		return "warp::http::query_field_binding<&" + request_type + "::" + parameter.member_name + ", " +
-		       source_name + ">";
+		return "warp::http::query_field_binding<&" + request_type + "::" + parameter.member_name + ", " + source_name +
+		       ">";
 	case parameter_location::header:
-		return "warp::http::header_field_binding<&" + request_type + "::" + parameter.member_name + ", " +
-		       source_name + ">";
+		return "warp::http::header_field_binding<&" + request_type + "::" + parameter.member_name + ", " + source_name +
+		       ">";
 	}
 	throw std::invalid_argument("unsupported parameter location");
 }
@@ -562,13 +517,12 @@ void emit_request_contract_traits(std::string &output, const api_model &model, c
 	const auto has_validation = endpoint_has_request_validation(model, endpoint);
 	append_line(output, "template <>");
 	if (has_validation) {
-		append_line(output, "struct request_contract_traits<" + request_type +
-		                        "> : warp::http::validated_request_contract<");
+		append_line(output,
+		            "struct request_contract_traits<" + request_type + "> : warp::http::validated_request_contract<");
 		append_line(output, "    warp::http::request_fields<");
 		append_line(output, "        " + request_type);
 	} else {
-		append_line(output, "struct request_contract_traits<" + request_type +
-		                        "> : warp::http::request_fields<");
+		append_line(output, "struct request_contract_traits<" + request_type + "> : warp::http::request_fields<");
 		append_line(output, "    " + request_type);
 	}
 	for (const auto &parameter : endpoint.request.parameters) {

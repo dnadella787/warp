@@ -18,6 +18,22 @@ namespace http = boost::beast::http;
 namespace support = integration_support;
 namespace generated = ::generated_nested_api;
 
+TEST(GeneratedNestedValidationIntegrationTest, PreservesDoubleBoundsForParametersAndFields) {
+	using contract = generated::batches_create_batch_endpoint_spec::request_contract_type;
+	auto parse = [](std::string threshold, std::string score) {
+		warp::request req(warp::method::post, "/batches?threshold=" + threshold, 11);
+		req.set(http::field::content_type, "application/json");
+		req.body() = R"({"items":[],"score":)" + score + "}";
+		return contract::parse(req);
+	};
+	EXPECT_TRUE(parse("0.12345671", "0.12345679").has_value());
+	EXPECT_TRUE(parse("0.12345679", "0.12345671").has_value());
+	EXPECT_FALSE(parse("0.12345670", "0.12345675").has_value());
+	EXPECT_FALSE(parse("0.12345680", "0.12345675").has_value());
+	EXPECT_FALSE(parse("0.12345675", "0.12345670").has_value());
+	EXPECT_FALSE(parse("0.12345675", "0.12345680").has_value());
+}
+
 class generated_nested_validation_resource {
 public:
 	generated::batches_create_batch_response create_batch(generated::batches_create_batch_request) {

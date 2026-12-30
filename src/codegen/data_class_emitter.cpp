@@ -1,6 +1,7 @@
 #include "data_class_emitter.hpp"
 
 #include "codegen/model.hpp"
+#include "codegen/cpp_literals.hpp"
 
 #include <stdexcept>
 #include <set>
@@ -18,31 +19,6 @@ namespace {
 void append_line(std::string &output, const std::string &line = {}) {
 	output.append(line);
 	output.push_back('\n');
-}
-
-std::string escape_string_literal(const std::string &value) {
-	std::string out;
-	out.reserve(value.size());
-	for (char c : value) {
-		switch (c) {
-		case '\\':
-			out.append("\\\\");
-			break;
-		case '"':
-			out.append("\\\"");
-			break;
-		case '\n':
-			out.append("\\n");
-			break;
-		case '\t':
-			out.append("\\t");
-			break;
-		default:
-			out.push_back(c);
-			break;
-		}
-	}
-	return out;
 }
 
 std::string cpp_type(const schema_type &type) {
@@ -125,52 +101,25 @@ void emit_data_class(std::string &output, const std::string &name, const std::ve
 }
 
 template <typename T>
-std::string scalar_literal(const T &value) {
-	if constexpr (std::is_same_v<T, bool>) {
-		return value ? "true" : "false";
-	} else if constexpr (std::is_floating_point_v<T>) {
-		return std::to_string(value);
-	} else {
-		return std::to_string(value);
-	}
-}
-
-template <typename T>
 std::optional<std::string> optional_literal(const std::optional<T> &value) {
 	if (!value.has_value()) {
 		return std::nullopt;
 	}
-	return scalar_literal(*value);
+	return numeric_literal(*value);
 }
 
 std::optional<std::string> optional_numeric_literal(const std::optional<numeric_validation_value> &value) {
 	if (!value.has_value()) {
 		return std::nullopt;
 	}
-	return std::visit([](const auto &numeric) { return scalar_literal(numeric); }, *value);
-}
-
-std::optional<std::string> numeric_min_literal(const validation_rules &validation) {
-	return optional_numeric_literal(validation.min);
-}
-
-std::optional<std::string> numeric_max_literal(const validation_rules &validation) {
-	return optional_numeric_literal(validation.max);
-}
-
-std::optional<std::string> string_min_length_literal(const validation_rules &validation) {
-	return optional_literal(validation.min_length);
-}
-
-std::optional<std::string> string_max_length_literal(const validation_rules &validation) {
-	return optional_literal(validation.max_length);
+	return std::visit([](const auto &numeric) { return numeric_literal(numeric); }, *value);
 }
 
 std::string validation_argument(const schema_type &type, const validation_rules &validation) {
 	switch (type.type) {
 	case schema_type::kind::string_value: {
-		const auto min_length = string_min_length_literal(validation);
-		const auto max_length = string_max_length_literal(validation);
+		const auto min_length = optional_literal(validation.min_length);
+		const auto max_length = optional_literal(validation.max_length);
 		if (!min_length.has_value() && !max_length.has_value()) {
 			return {};
 		}
@@ -191,8 +140,8 @@ std::string validation_argument(const schema_type &type, const validation_rules 
 		return output;
 	}
 	case schema_type::kind::int64_value: {
-		const auto min = numeric_min_literal(validation);
-		const auto max = numeric_max_literal(validation);
+		const auto min = optional_numeric_literal(validation.min);
+		const auto max = optional_numeric_literal(validation.max);
 		if (!min.has_value() && !max.has_value()) {
 			return {};
 		}
@@ -213,8 +162,8 @@ std::string validation_argument(const schema_type &type, const validation_rules 
 		return output;
 	}
 	case schema_type::kind::double_value: {
-		const auto min = numeric_min_literal(validation);
-		const auto max = numeric_max_literal(validation);
+		const auto min = optional_numeric_literal(validation.min);
+		const auto max = optional_numeric_literal(validation.max);
 		if (!min.has_value() && !max.has_value()) {
 			return {};
 		}
@@ -253,7 +202,7 @@ void emit_json_contract_specialization(std::string &output, std::string_view cpp
 		const auto &field = schema.fields[i];
 		const auto &generated = fields[i];
 		const auto helper_name = field.required ? "make_required_json_field" : "make_optional_json_field";
-		append_line(output, "\t\t" + std::string(helper_name) + "(\"" + escape_string_literal(field.json_name) + "\",");
+		append_line(output, "\t\t" + std::string(helper_name) + "(" + cpp_string_literal(field.json_name) + ",");
 		append_line(output, "\t\t\t&" + qualified_name + "::" + generated.member_name +
 		                        validation_argument(field.type, field.validation) + ")" +
 		                        (i + 1U == schema.fields.size() ? "" : ","));

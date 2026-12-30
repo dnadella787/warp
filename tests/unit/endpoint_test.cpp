@@ -96,6 +96,12 @@ TEST(EndpointTest, RejectsNullServiceBeforeRegistration) {
 	EXPECT_THROW(builder.route<endpoint>(std::shared_ptr<service> {}, &service::create), std::invalid_argument);
 }
 
+TEST(EndpointTest, RejectsNullMemberBeforeRegistration) {
+	warp::server::server_builder builder;
+	decltype(&service::create) member = nullptr;
+	EXPECT_THROW(builder.route<endpoint>(std::make_shared<service>(), member), std::invalid_argument);
+}
+
 TEST(EndpointTest, LegacyBindingSerializesDynamicStatusAndBody) {
 	auto handler = warp::codegen::bind_endpoint<input, warp::codegen::endpoint_response<int>>(
 	    std::make_shared<service>(), &service::legacy);
