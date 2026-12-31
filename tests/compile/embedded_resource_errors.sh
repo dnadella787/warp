@@ -18,5 +18,6 @@ expect() {
 for reason in missing ambiguous incompatible; do
     expect "$reason"' handler for "users", "health", expected api::response<"users", "health"> health(api::request<"users", "health">)'
 done
+expect 'incompatible handler for "admin", "health"'
 expect 'multiple resources, use register_resource<Api, "name">'
 expect "unknown resource 'missing'"

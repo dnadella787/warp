@@ -21,9 +21,8 @@ start_users_server() {
     server=$!
     trap 'kill "$server"' EXIT
     local status
-    status=$(curl -sS --max-time 5 --retry 5 --retry-connrefused --retry-delay 1 \
-        -o /dev/null -w '%{http_code}' "http://127.0.0.1:8080/health$2")
-    if [[ $status != 204 ]]; then
+    if ! status=$(curl -s --max-time 5 --retry 5 --retry-connrefused --retry-delay 1 \
+        -o /dev/null -w '%{http_code}' "http://127.0.0.1:8080/health$2") || [[ $status != 204 ]]; then
         echo "Expected 204 from the users health endpoint, got $status" >&2
         exit 1
     fi

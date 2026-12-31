@@ -45,6 +45,10 @@ struct health_service {
 		co_return admin_response {};
 	}
 
+	consteval admin_response health(admin_request) const {
+		return {};
+	}
+
 	std::string active = "alice";
 };
 

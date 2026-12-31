@@ -385,8 +385,9 @@ service. Use the normalized handler name, such as `find_by_tag` for
 - For its response type `T`, return `T`, `warp::http::handler_result<T>`
   or a `warp::awaitable` of either. Wrap raw errors in the mixed result.
 - Members can be `const`, lvalue-qualified (`&`) and `noexcept`. A const
-  service needs const members. Deleted, volatile, rvalue-qualified, variadic,
-  explicit-object and template handlers are unsupported.
+  service needs const members. Warp excludes `consteval`, deleted, volatile,
+  rvalue-qualified, variadic, explicit-object and template handlers.
+  Service objects must be non-volatile.
 
 Missing, incompatible and ambiguous matches fail compilation with the YAML
 location and expected signature. Use an individual `route<Endpoint>` with an

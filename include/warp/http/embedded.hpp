@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <memory>
+#include <type_traits>
 
 namespace warp::http {
 namespace detail {
@@ -54,6 +55,13 @@ struct embedded_operation {
 	                      reflected_request<typename Api::template request<Name...>>, output>;
 };
 
+// An immediate function's address may be formed during constant evaluation,
+// but cannot escape as its result. Probe only otherwise matching overloads.
+template <std::meta::info Member>
+using runtime_member = std::integral_constant<decltype(&[:Member:]), [] consteval {
+	return &[:Member:];
+}()>;
+
 template <typename Service, typename Endpoint>
 consteval std::meta::info resolve_handler(const codegen::contract_operation &op) {
 	using namespace std::meta;
@@ -78,14 +86,15 @@ consteval std::meta::info resolve_handler(const codegen::contract_operation &op)
 			continue;
 		named = true;
 		if (!is_function(member) || is_static_member(member) || is_deleted(member) || is_vararg_function(member) ||
-		    is_volatile(member) || is_rvalue_reference_qualified(member) ||
+		    std::is_volatile_v<Service> || is_volatile(member) || is_rvalue_reference_qualified(member) ||
 		    (std::is_const_v<Service> && !is_const(member)))
 			continue;
 		const auto params = parameters_of(member);
 		if (params.size() != 1 || is_explicit_object_parameter(params.front()))
 			continue;
 		if (!std::ranges::contains(inputs, dealias(type_of(params.front()))) ||
-		    !std::ranges::contains(outputs, dealias(return_type_of(member))))
+		    !std::ranges::contains(outputs, dealias(return_type_of(member))) ||
+		    !can_substitute((^^runtime_member), {reflect_constant(member)}))
 			continue;
 		if (match != info {})
 			fail("ambiguous handler");

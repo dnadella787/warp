@@ -16,6 +16,9 @@ struct ambiguous {
 	output health(const input &) const & noexcept;
 };
 struct incompatible {
+	consteval output health(input) const & {
+		return {};
+	}
 	output health(input) &&;
 	output health(input) volatile &;
 	output health(input &);
@@ -28,10 +31,15 @@ struct incompatible {
 	output health(T);
 };
 
+struct admin {
+	api::response<"admin", "health"> health(api::request<"admin", "health">);
+};
+
 void invalid_registrations(warp::server::server_builder &builder) {
 	builder.register_resource<api, "users">(std::make_shared<missing>());
 	builder.register_resource<api, "users">(std::make_shared<ambiguous>());
 	builder.register_resource<api, "users">(std::make_shared<incompatible>());
+	builder.register_resource<api, "admin">(std::make_shared<volatile admin>());
 	builder.register_resource<api>(std::make_shared<missing>());
 	builder.register_resource<api, "missing">(std::make_shared<missing>());
 }

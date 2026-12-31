@@ -207,9 +207,12 @@ TEST(EndpointTest, KeepsMoveOnlyRequestAliveAcrossSuspension) {
 		co_return result {};
 	});
 	boost::asio::io_context context;
-	warp::request request(warp::method::post, "/items", 11);
-	request.body() = "borrowed from the raw request across suspension";
-	auto response = boost::asio::co_spawn(context, handler(std::move(request)), boost::asio::use_future);
+	auto make_request = [] {
+		warp::request request(warp::method::post, "/items", 11);
+		request.body() = "borrowed from the raw request across suspension";
+		return request;
+	};
+	auto response = boost::asio::co_spawn(context, handler(make_request()), boost::asio::use_future);
 	context.run();
 	EXPECT_EQ(response.get().result(), status::no_content);
 	EXPECT_EQ(input::parses, 1);
