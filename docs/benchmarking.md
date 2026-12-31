@@ -141,8 +141,6 @@ Build the benchmark:
 cmake --build build --target warp_http_event_loop_benchmark -j4
 ```
 
-If you are on Apple Silicon and your shell is running under Rosetta, use `arch -arm64` for configure, build, and run steps so the benchmark links against the native Homebrew libraries.
-
 ## Running The Load Test
 
 Example:

@@ -8,10 +8,6 @@
 #include <boost/json/value_from.hpp>
 #include <boost/json/value_to.hpp>
 
-#if defined(__APPLE__)
-#include <fast_float/fast_float.h>
-#endif
-
 #include <cctype>
 #include <charconv>
 #include <cmath>
@@ -170,11 +166,7 @@ parse_result<T> parse_scalar_impl(std::string_view value, std::string_view field
 		double parsed {};
 		const auto *begin = value.data();
 		const auto *end = value.data() + value.size();
-#if defined(__APPLE__)
-		const auto [ptr, ec] = fast_float::from_chars(begin, end, parsed);
-#else
 		const auto [ptr, ec] = std::from_chars(begin, end, parsed);
-#endif
 		if (ec == std::errc() && ptr == end && std::isfinite(parsed)) {
 			return parse_result<T>::success(parsed);
 		}

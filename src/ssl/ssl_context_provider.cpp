@@ -4,7 +4,6 @@
 
 #include "ssl_context_provider.h"
 
-#include <atomic>
 #include <stdexcept>
 #include <utility>
 
@@ -37,11 +36,11 @@ ssl_context_provider::ssl_context_provider(ssl::ssl_config ssl_config) : ssl_con
 		throw std::invalid_argument("ssl_context_provider requires enabled TLS configuration");
 	}
 
-	std::atomic_store_explicit(&current_context_, build_ctx(ssl_config_.load_pem_bundle()), std::memory_order_release);
+	current_context_.store(build_ctx(ssl_config_.load_pem_bundle()), std::memory_order_release);
 }
 
 std::shared_ptr<boost::asio::ssl::context> ssl_context_provider::current() const {
-	return std::atomic_load_explicit(&current_context_, std::memory_order_acquire);
+	return current_context_.load(std::memory_order_acquire);
 }
 
 std::shared_ptr<boost::asio::ssl::context> ssl_context_provider::load_latest_ssl_context() {
@@ -51,8 +50,8 @@ std::shared_ptr<boost::asio::ssl::context> ssl_context_provider::load_latest_ssl
 	}
 
 	auto next_context = build_ctx(ssl_config_.load_pem_bundle());
-	std::atomic_store_explicit(&current_context_, std::move(next_context), std::memory_order_release);
-	return current();
+	current_context_.store(next_context, std::memory_order_release);
+	return next_context;
 }
 
 std::shared_ptr<boost::asio::ssl::context> ssl_context_provider::build_ctx(std::string_view pem_bundle) {

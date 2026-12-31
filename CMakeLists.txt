@@ -1,13 +1,11 @@
-cmake_minimum_required(VERSION 3.20)
+cmake_minimum_required(VERSION 3.31)
 
 project(warp
     VERSION 0.1.0
     DESCRIPTION "High-performance HTTP framework built on Boost.Beast/Asio"
     LANGUAGES CXX)
 
-set(CMAKE_CXX_STANDARD 20)
-set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(CMAKE_CXX_EXTENSIONS OFF)
+include(cmake/WarpCxx26.cmake)
 
 include(CMakeDependentOption)
 include(CMakePackageConfigHelpers)
@@ -76,18 +74,6 @@ if (warp_BUILD_TESTS)
     FetchContent_MakeAvailable(googletest)
 endif ()
 
-if (APPLE)
-    # apple sdk does not support std::from_char yet so we just
-    # use the next fastest thing, which is fast_float. std impl
-    # based on fast_float in fact.
-    FetchContent_Declare(
-            fast_float
-            GIT_REPOSITORY https://github.com/fastfloat/fast_float.git
-            GIT_TAG tags/v8.2.4
-            GIT_SHALLOW TRUE)
-    FetchContent_MakeAvailable(fast_float)
-endif ()
-
 find_package(spdlog CONFIG QUIET)
 if (NOT spdlog_FOUND)
     set(SPDLOG_BUILD_EXAMPLE OFF CACHE BOOL "" FORCE)
@@ -113,6 +99,15 @@ find_package(Threads REQUIRED)
 if (warp_BUILD_DB)
     find_package(PostgreSQL REQUIRED)
 endif ()
+
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+# Warp uses headers. Module scanning adds a preprocessing pass and bypasses ccache.
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
+
+add_library(warp_cxx26 INTERFACE)
+target_compile_features(warp_cxx26 INTERFACE cxx_std_26)
+target_compile_options(warp_cxx26 INTERFACE $<$<COMPILE_LANGUAGE:CXX>:-freflection>)
 
 set(warp_codegen_sources
     src/codegen/data_class_emitter.cpp
@@ -160,15 +155,9 @@ target_include_directories(
 target_link_libraries(
     warp_codegen_core
     PUBLIC
+        warp_cxx26
         Boost::json
         Boost::headers)
-
-if (APPLE)
-    target_link_libraries(
-            warp_codegen_core
-            PUBLIC
-            fast_float)
-endif()
 
 add_library(
     warp_http SHARED
@@ -185,6 +174,7 @@ target_include_directories(
 target_link_libraries(
     warp_http
     PUBLIC
+        warp_cxx26
         Boost::json
         Boost::headers
         spdlog::spdlog_header_only
@@ -192,10 +182,6 @@ target_link_libraries(
         OpenSSL::SSL
         OpenSSL::Crypto
         Threads::Threads)
-
-if (APPLE)
-    target_link_libraries(warp_http PUBLIC fast_float)
-endif ()
 
 add_library(warp_codegen_runtime INTERFACE)
 target_include_directories(
@@ -224,6 +210,7 @@ if (warp_BUILD_DB)
     target_link_libraries(
         warp_db_postgres
         PUBLIC
+            warp_cxx26
             Boost::json
             Boost::headers
         PRIVATE
@@ -246,17 +233,8 @@ target_link_libraries(
     PRIVATE
         warp_codegen_core)
 
-if (APPLE)
-    find_program(WARP_CODESIGN_EXECUTABLE codesign REQUIRED)
-    add_custom_command(
-        TARGET warp_codegen_cli
-        POST_BUILD
-        COMMAND "${WARP_CODESIGN_EXECUTABLE}" --force --sign - "$<TARGET_FILE:warp_codegen_cli>"
-        VERBATIM
-        COMMENT "Ad hoc signing warp_codegen for local execution")
-endif ()
-
 set(warp_install_targets
+    warp_cxx26
     warp_codegen_core
     warp_http
     warp_codegen_cli)
@@ -327,6 +305,9 @@ install(FILES
     ${CMAKE_CURRENT_BINARY_DIR}/warpConfig.cmake
     ${CMAKE_CURRENT_BINARY_DIR}/warpConfigVersion.cmake
     ${CMAKE_CURRENT_SOURCE_DIR}/cmake/WarpCodegen.cmake
+    ${CMAKE_CURRENT_SOURCE_DIR}/cmake/WarpCxx26.cmake
+    ${CMAKE_CURRENT_SOURCE_DIR}/cmake/warp_probe.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/cmake/warp_probe.txt
     DESTINATION lib/cmake/warp)
 
 install(EXPORT warpTargets

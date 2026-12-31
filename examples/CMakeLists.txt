@@ -37,7 +37,7 @@ target_link_libraries(warp_custom_logger_server
 
 add_executable(users_validation_example codegen/users_validation_example.cpp)
 target_include_directories(users_validation_example PRIVATE "${PROJECT_SOURCE_DIR}/include")
-target_link_libraries(users_validation_example PRIVATE Boost::json)
+target_link_libraries(users_validation_example PRIVATE warp_cxx26 Boost::json)
 
 add_executable(users_resource_example)
 target_sources(users_resource_example

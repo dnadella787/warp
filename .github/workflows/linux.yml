@@ -1,4 +1,4 @@
-name: Linux C++20
+name: Linux C++26
 
 on: [push, pull_request]
 

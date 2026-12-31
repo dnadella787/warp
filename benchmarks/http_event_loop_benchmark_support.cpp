@@ -14,10 +14,6 @@
 #include <boost/asio/write.hpp>
 #include <boost/beast/http.hpp>
 
-#if defined(__APPLE__)
-#include <mach/mach.h>
-#endif
-
 #include <algorithm>
 #include <atomic>
 #include <charconv>
@@ -36,11 +32,8 @@
 #include <string_view>
 #include <sys/resource.h>
 #include <thread>
-#include <vector>
-
-#if defined(__linux__)
 #include <unistd.h>
-#endif
+#include <vector>
 
 // Count ordinary C++ allocations across both ends of the benchmark, including worker threads.
 namespace {
@@ -85,16 +78,6 @@ std::optional<double> process_cpu_seconds() {
 }
 
 std::optional<std::uint64_t> current_resident_memory_bytes() {
-#if defined(__APPLE__)
-	mach_task_basic_info_data_t info {};
-	mach_msg_type_number_t info_count = MACH_TASK_BASIC_INFO_COUNT;
-	if (::task_info(mach_task_self(), MACH_TASK_BASIC_INFO, reinterpret_cast<task_info_t>(&info), &info_count) !=
-	    KERN_SUCCESS) {
-		return std::nullopt;
-	}
-
-	return static_cast<std::uint64_t>(info.resident_size);
-#elif defined(__linux__)
 	std::ifstream statm("/proc/self/statm");
 	std::uint64_t total_pages = 0;
 	std::uint64_t resident_pages = 0;
@@ -108,9 +91,6 @@ std::optional<std::uint64_t> current_resident_memory_bytes() {
 	}
 
 	return resident_pages * static_cast<std::uint64_t>(page_size);
-#else
-	return std::nullopt;
-#endif
 }
 
 double bytes_to_mib(std::uint64_t bytes) {

@@ -1,6 +1,6 @@
 ## Warp HTTP Framework
 
-Warp is a C++20 HTTP framework built on Boost.Beast, Asio, and Boost.JSON.
+Warp is a C++26 HTTP framework built on Boost.Beast, Asio, and Boost.JSON.
 
 Warp is licensed under the [MIT License](LICENSE).
 
@@ -16,7 +16,7 @@ The current tree includes:
 
 ### Build
 
-Use Docker Compose v2 for the Linux C++20 build used in CI. Run these commands from the checkout.
+Use Docker Compose v2 for the Linux C++26 build used in CI. Run these commands from the checkout.
 
 ```bash
 docker compose up -d --build dev
@@ -27,17 +27,20 @@ This builds Warp without PostgreSQL, runs the tests and users examples, and stag
 For PostgreSQL, incremental builds, debugging and verification results, see the
 [Linux development guide](docs/linux.md).
 
-### Native build
+### Linux toolchain
 
 Requirements:
 
-- CMake `3.20+`
-- a C++20 compiler
+- CMake `3.31+`
+- GCC and libstdc++ `16.2` with C++26 reflection and `#embed`
 - Boost `1.90+` with `Boost::json`
 - OpenSSL development files and the `openssl` CLI for test certificates
 - PostgreSQL client libraries only when `warp_BUILD_DB=ON`
 
-Configure and build:
+Warp checks compiler support at configure time. Installed CMake targets supply the C++26
+and reflection requirements. See the [standalone consumer](examples/consumer/CMakeLists.txt).
+The following commands assume a writable Linux checkout with the supported toolchain.
+Inside Compose use the [Linux build paths](docs/linux.md#edit-build-and-debug).
 
 ```bash
 cmake -S . -B build \

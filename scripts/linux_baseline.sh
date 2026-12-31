@@ -27,3 +27,16 @@ if ! status=$(curl -s --max-time 5 --retry 5 --retry-connrefused --retry-delay 1
 fi
 
 cmake --install "$build" --prefix "$build/stage"
+
+# Work on a copy so the incremental build can change an embedded input.
+cmake -E copy_directory examples/consumer "$build/consumer-src"
+cmake -S "$build/consumer-src" -B "$build/consumer" -DCMAKE_PREFIX_PATH="$build/stage"
+cmake --build "$build/consumer" --verbose
+original=$("$build/consumer/consumer")
+printf 'updated' > "$build/consumer-src/message.txt"
+cmake --build "$build/consumer"
+updated=$("$build/consumer/consumer")
+if [[ $original == "$updated" || $updated != '{"message":"updated"}' ]]; then
+    echo "Installed consumer did not pick up the changed embedded file" >&2
+    exit 1
+fi
