@@ -5,19 +5,10 @@
 #include <string>
 #include <string_view>
 
-#include "codegen/diagnostics.hpp"
-#include "codegen/spec_model.hpp"
+#include "warp/codegen/detail/diagnostics.hpp"
+#include "warp/codegen/detail/spec_model.hpp"
 
 namespace warp::codegen {
-
-class spec_error : public diagnostic_error {
-public:
-	spec_error(source_span span, std::string code, std::string message);
-	spec_error(std::size_t line, std::size_t column, std::string message);
-
-	[[nodiscard]] std::size_t line() const noexcept;
-	[[nodiscard]] std::size_t column() const noexcept;
-};
 
 [[nodiscard]] spec_ast parse_spec_ast(std::string_view yaml_text);
 [[nodiscard]] spec_ast load_spec_ast(const std::filesystem::path &yaml_path);

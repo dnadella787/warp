@@ -123,12 +123,10 @@ set(warp_codegen_sources
     src/codegen/query_route_analyzer.cpp
     src/codegen/resource_emitter.cpp
     src/codegen/resource_stub_emitter.cpp
-    src/codegen/spec_ast_decoder.cpp
     src/codegen/spec_model.cpp
     src/codegen/spec_parser.cpp
     src/codegen/stub_generator.cpp
-    src/codegen/validation_rule_normalizer.cpp
-    src/codegen/yaml_document_parser.cpp)
+    src/codegen/validation_rule_normalizer.cpp)
 
 set(warp_http_sources
         src/logging/logger.cpp
@@ -263,6 +261,11 @@ set(warp_public_headers
     include/warp/json.hpp
     include/warp/validation.hpp
     include/warp/detail/type_traits.hpp
+    include/warp/codegen/embedded_yaml.hpp
+    include/warp/codegen/detail/diagnostics.hpp
+    include/warp/codegen/detail/spec_ast_decoder.hpp
+    include/warp/codegen/detail/spec_model.hpp
+    include/warp/codegen/detail/yaml_document_parser.hpp
     include/warp/codegen/generator.hpp
     include/warp/codegen/http_adapter.hpp
     include/warp/codegen/json_object_contract.hpp

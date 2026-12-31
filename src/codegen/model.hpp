@@ -9,7 +9,7 @@
 #include <variant>
 #include <vector>
 
-#include "codegen/spec_model.hpp"
+#include "warp/codegen/detail/spec_model.hpp"
 #include "server/router/compiled_route.hpp"
 
 namespace warp::codegen {

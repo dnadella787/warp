@@ -1,4 +1,4 @@
-#include "codegen/spec_model.hpp"
+#include "warp/codegen/detail/spec_model.hpp"
 
 #include <utility>
 
@@ -121,25 +121,8 @@ schema &schema::append_field(std::string field_name, schema field_schema, bool r
 	return append_field({}, std::move(field_name), std::move(field_schema), required);
 }
 
-schema &schema::append_field(source_span field_span, std::string field_name, schema field_schema, bool required) {
-	auto child = std::make_unique<schema>(std::move(field_schema));
-	schema *field_ptr = child.get();
-	owned_children.push_back(std::move(child));
-	fields.push_back(
-	    schema_field {.span = field_span, .name = std::move(field_name), .value = field_ptr, .required = required});
-	return *this;
-}
-
 schema &schema::set_element(schema element_schema) {
 	return set_element({}, std::move(element_schema));
-}
-
-schema &schema::set_element(source_span element_span, schema element_schema) {
-	auto child = std::make_unique<schema>(std::move(element_schema));
-	child->span = element_span;
-	element_type = child.get();
-	owned_children.push_back(std::move(child));
-	return *this;
 }
 
 std::string_view to_string(parameter_location location) noexcept {
@@ -152,22 +135,6 @@ std::string_view to_string(parameter_location location) noexcept {
 		return "header";
 	}
 	return "unknown";
-}
-
-std::string_view to_string(http_method method) noexcept {
-	switch (method) {
-	case http_method::get:
-		return "GET";
-	case http_method::post:
-		return "POST";
-	case http_method::put:
-		return "PUT";
-	case http_method::patch:
-		return "PATCH";
-	case http_method::delete_:
-		return "DELETE";
-	}
-	return "UNKNOWN";
 }
 
 } // namespace warp::codegen

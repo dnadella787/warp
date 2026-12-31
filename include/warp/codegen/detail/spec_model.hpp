@@ -8,7 +8,7 @@
 #include <variant>
 #include <vector>
 
-#include "codegen/diagnostics.hpp"
+#include "warp/codegen/detail/diagnostics.hpp"
 
 namespace warp::codegen {
 
@@ -59,7 +59,7 @@ struct schema {
 	validation_rule_spec validation;
 
 	schema() = default;
-	explicit schema(value_kind value) : kind(value) {
+	constexpr explicit schema(value_kind value) : kind(value) {
 	}
 
 	schema(const schema &other);
@@ -74,9 +74,23 @@ struct schema {
 	[[nodiscard]] static schema object(std::string name = {}, bool nullable = false);
 	[[nodiscard]] static schema array(schema element_type, std::string name = {}, bool nullable = false);
 
-	schema &append_field(source_span field_span, std::string field_name, schema field_schema, bool required = true);
+	constexpr schema &append_field(source_span field_span, std::string field_name, schema field_schema,
+	                               bool required = true) {
+		auto child = std::make_unique<schema>(std::move(field_schema));
+		schema *field_ptr = child.get();
+		owned_children.push_back(std::move(child));
+		fields.push_back(
+		    schema_field {.span = field_span, .name = std::move(field_name), .value = field_ptr, .required = required});
+		return *this;
+	}
 	schema &append_field(std::string field_name, schema field_schema, bool required = true);
-	schema &set_element(source_span element_span, schema element_schema);
+	constexpr schema &set_element(source_span element_span, schema element_schema) {
+		auto child = std::make_unique<schema>(std::move(element_schema));
+		child->span = element_span;
+		element_type = child.get();
+		owned_children.push_back(std::move(child));
+		return *this;
+	}
 	schema &set_element(schema element_schema);
 };
 
@@ -96,7 +110,21 @@ enum class http_method {
 	delete_,
 };
 
-[[nodiscard]] std::string_view to_string(http_method method) noexcept;
+[[nodiscard]] constexpr std::string_view to_string(http_method method) noexcept {
+	switch (method) {
+	case http_method::get:
+		return "GET";
+	case http_method::post:
+		return "POST";
+	case http_method::put:
+		return "PUT";
+	case http_method::patch:
+		return "PATCH";
+	case http_method::delete_:
+		return "DELETE";
+	}
+	return "UNKNOWN";
+}
 
 struct parameter_spec {
 	source_span span {};

@@ -36,7 +36,7 @@ cmake -S "$build/consumer-src" -B "$build/consumer" -DCMAKE_PREFIX_PATH="$build/
 cmake --build "$build/consumer" --verbose
 "$build/consumer/users"
 original=$("$build/consumer/consumer")
-printf 'updated' > "$build/consumer-src/message.txt"
+printf 'name: updated\nendpoints:\n  - path: /hello' > "$build/consumer-src/message.yaml"
 cmake --build "$build/consumer"
 updated=$("$build/consumer/consumer")
 if [[ $original == "$updated" || $updated != '{"message":"updated"}' ]]; then

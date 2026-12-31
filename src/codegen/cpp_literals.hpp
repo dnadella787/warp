@@ -1,6 +1,6 @@
 #pragma once
 
-#include "codegen/spec_model.hpp"
+#include "warp/codegen/detail/spec_model.hpp"
 
 #include <charconv>
 #include <concepts>

@@ -7,6 +7,44 @@ Warp includes a code generation pipeline that turns a constrained YAML API descr
 - generated route-registration adapters grouped by resource
 - `warp::http::endpoint` aliases for individual registration
 
+## Reading an embedded spec
+
+With the [Linux C++26 build](linux.md), include this header beside the YAML
+file. The [users example](../examples/codegen/embedded_users.hpp) reads the
+same spec as the CLI.
+
+```cpp
+#pragma once
+#include <warp/codegen/embedded_yaml.hpp>
+
+inline constexpr unsigned char yaml[] = {
+#embed "users_api.yaml" suffix(,)
+    0};
+
+inline constexpr auto endpoint_count = [] consteval {
+    const auto spec = warp::codegen::parse_embedded_yaml({yaml, sizeof(yaml) - 1});
+    return spec.resources.front().endpoints.size();
+}();
+```
+
+The extra byte keeps the array valid for an empty file. The explicit extent
+excludes it. The parser consumes exactly the supplied bytes, accepts CRLF
+and permits a final line without a newline. A missing file fails at
+`#embed`. Empty or comment-only input fails at line 1, column 1. GCC reports
+the parser's diagnostic in the exception message during constant evaluation.
+
+The returned tree owns its strings and child schemas. Read it inside the
+immediate function and return values such as counts or source spans. To keep
+text, copy it with `std::define_static_string` as in the
+[installed consumer](../examples/consumer/main.cpp). Views into the temporary
+tree cannot outlive that evaluation. No parsing runs at startup or per request.
+Continue using the CLI for normalized models and generated handlers.
+
+Embedded input is limited to 256 KiB. Both paths allow up to 8,192 nonblank,
+noncomment lines and 64 nested blocks. Compiler evaluation budgets can impose
+lower limits. Quoting protects embedded `#` and `:` characters. Backslashes
+are preserved, including before escaped double quotes in double-quoted text.
+
 ## YAML format
 
 Top-level forms:

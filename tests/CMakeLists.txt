@@ -129,6 +129,7 @@ set(warp_http_unit_test_sources
     unit/codegen/json_object_contract_test.cpp
     unit/codegen/model_test.cpp
     unit/codegen/spec_parser_test.cpp
+    unit/codegen/embedded_yaml_test.cpp
     unit/codegen/data_class_emitter_test.cpp
     unit/codegen/generator_test.cpp
     unit/codegen/resource_emitter_test.cpp
@@ -222,3 +223,7 @@ if (TARGET warp_db_postgres)
     )
     target_link_libraries(warp_http_db_integration_tests PRIVATE warp_db_postgres OpenSSL::SSL OpenSSL::Crypto)
 endif ()
+
+add_test(NAME EmbeddedYaml.CompileErrors
+    COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/compile/embedded_yaml_errors.sh
+            ${CMAKE_CXX_COMPILER} ${PROJECT_SOURCE_DIR}/include)

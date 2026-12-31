@@ -4,7 +4,7 @@
 #include <string_view>
 #include <utility>
 
-#include "codegen/diagnostics.hpp"
+#include "warp/codegen/detail/diagnostics.hpp"
 
 namespace warp::codegen::detail {
 

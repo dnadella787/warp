@@ -46,8 +46,8 @@ It times configure and build, builds all three compile-only targets as part
 of Ninja's default target, runs CTest (including loopback and generated TLS
 fixtures), rejects skips, runs the validation example, checks for HTTP 204
 from the users resource and installs into `stage/` under each build tree.
-It then builds a separate consumer, changes its embedded file and checks
-that rebuilding changes the executable's output.
+It then builds a separate consumer, changes only its embedded `message.yaml`
+and checks that rebuilding changes the resource name in the executable's output.
 
 ## Installed consumer
 

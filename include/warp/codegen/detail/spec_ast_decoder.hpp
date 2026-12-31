@@ -1,37 +1,36 @@
-#include "codegen/spec_ast_decoder.hpp"
+#pragma once
+
+#include "warp/codegen/detail/spec_model.hpp"
+#include "warp/codegen/detail/yaml_document_parser.hpp"
+
+#include <boost/charconv/detail/fast_float/fast_float.hpp>
 
 #include <algorithm>
-#include <cctype>
 #include <charconv>
-#include <exception>
 #include <initializer_list>
 #include <limits>
 #include <string>
 #include <string_view>
-#include <unordered_set>
 #include <utility>
-
-#include "codegen/spec_parser.hpp"
 
 namespace warp::codegen::detail {
 
-namespace {
-const yaml_node &expect_kind(const yaml_node &node, yaml_node::kind kind, std::string_view context);
+constexpr const yaml_node &expect_kind(const yaml_node &node, yaml_node::kind kind, std::string_view context);
 
-void reject_unknown_keys(const yaml_node &node, std::initializer_list<std::string_view> allowed,
-                         std::string_view context) {
+constexpr void reject_unknown_keys(const yaml_node &node, std::initializer_list<std::string_view> allowed,
+                                   std::string_view context) {
 	expect_kind(node, yaml_node::kind::map, context);
-	const std::unordered_set allowed_keys(allowed.begin(), allowed.end());
+
 	for (const auto &entry : node.map_values) {
-		if (!allowed_keys.contains(entry.first)) {
-			throw spec_error(source_span {.line = entry.second.line, .column = node.column}, "spec.unknown_key",
+		if (std::find(allowed.begin(), allowed.end(), entry.first) == allowed.end()) {
+			throw spec_error(entry.second.key_span, "spec.unknown_key",
 			                 std::string(context) + " contains unknown key '" + entry.first + "'");
 		}
 	}
 }
 
 // get a value for a specific key in a map node, return null otherwise
-const yaml_node *find_key(const yaml_node &node, std::string_view key) {
+constexpr const yaml_node *find_key(const yaml_node &node, std::string_view key) {
 	if (node.type != yaml_node::kind::map) {
 		return nullptr;
 	}
@@ -43,14 +42,14 @@ const yaml_node *find_key(const yaml_node &node, std::string_view key) {
 	return nullptr;
 }
 
-const yaml_node &required_key(const yaml_node &node, std::string_view key) {
+constexpr const yaml_node &required_key(const yaml_node &node, std::string_view key) {
 	if (const auto *value = find_key(node, key)) {
 		return *value;
 	}
 	throw spec_error(node.line, node.column, "missing required key '" + std::string(key) + "'");
 }
 
-const yaml_node &expect_kind(const yaml_node &node, yaml_node::kind kind, std::string_view context) {
+constexpr const yaml_node &expect_kind(const yaml_node &node, yaml_node::kind kind, std::string_view context) {
 	if (node.type != kind) {
 		throw spec_error(node.line, node.column,
 		                 std::string(context) + " must be a " +
@@ -61,13 +60,13 @@ const yaml_node &expect_kind(const yaml_node &node, yaml_node::kind kind, std::s
 	return node;
 }
 
-std::string parse_string(const yaml_node &node, std::string_view context) {
+constexpr const std::string &parse_string(const yaml_node &node, std::string_view context) {
 	expect_kind(node, yaml_node::kind::scalar, context);
 	return node.scalar;
 }
 
-bool parse_bool(const yaml_node &node, std::string_view context) {
-	const auto value = parse_string(node, context);
+constexpr bool parse_bool(const yaml_node &node, std::string_view context) {
+	const auto &value = parse_string(node, context);
 	if (value == "true") {
 		return true;
 	}
@@ -77,7 +76,7 @@ bool parse_bool(const yaml_node &node, std::string_view context) {
 	throw spec_error(node.line, node.column, std::string(context) + " must be 'true' or 'false'");
 }
 
-std::optional<std::int64_t> parse_int64_literal(std::string_view text) {
+constexpr std::optional<std::int64_t> parse_int64_literal(std::string_view text) {
 	std::int64_t value = 0;
 	const auto *begin = text.data();
 	const auto *end = text.data() + text.size();
@@ -88,20 +87,25 @@ std::optional<std::int64_t> parse_int64_literal(std::string_view text) {
 	return std::nullopt;
 }
 
-std::optional<double> parse_double_literal(std::string_view text) {
-	std::size_t offset = 0;
-	try {
-		const auto value = std::stod(std::string(text), &offset);
-		if (offset == text.size()) {
-			return value;
+constexpr std::optional<double> parse_double_literal(std::string_view text) {
+	// Floating-point std::from_chars is not constexpr in libstdc++ 16.
+	if (text.starts_with('+')) {
+		text.remove_prefix(1);
+		if (text.starts_with('-')) {
+			return std::nullopt;
 		}
-	} catch (const std::exception &) {
+	}
+	double value {};
+	const auto end = text.data() + text.size();
+	const auto result = boost::charconv::detail::fast_float::from_chars(text.data(), end, value);
+	if (result.ec == std::errc {} && result.ptr == end) {
+		return value;
 	}
 	return std::nullopt;
 }
 
-numeric_validation_value parse_numeric_validation_value(const yaml_node &node, std::string_view context) {
-	const auto value = parse_string(node, context);
+constexpr numeric_validation_value parse_numeric_validation_value(const yaml_node &node, std::string_view context) {
+	const auto &value = parse_string(node, context);
 	if (const auto parsed = parse_int64_literal(value); parsed.has_value()) {
 		return *parsed;
 	}
@@ -111,8 +115,8 @@ numeric_validation_value parse_numeric_validation_value(const yaml_node &node, s
 	throw spec_error(node.line, node.column, std::string(context) + " must be a numeric scalar");
 }
 
-std::size_t parse_length_validation_value(const yaml_node &node, std::string_view context) {
-	const auto value = parse_string(node, context);
+constexpr std::size_t parse_length_validation_value(const yaml_node &node, std::string_view context) {
+	const auto &value = parse_string(node, context);
 	unsigned long long parsed = 0;
 	const auto *begin = value.data();
 	const auto *end = value.data() + value.size();
@@ -124,7 +128,7 @@ std::size_t parse_length_validation_value(const yaml_node &node, std::string_vie
 	return static_cast<std::size_t>(parsed);
 }
 
-validation_rule_spec parse_validation_rules(const yaml_node &node) {
+constexpr validation_rule_spec parse_validation_rules(const yaml_node &node) {
 	validation_rule_spec rules;
 	if (const auto *min = find_key(node, "min")) {
 		rules.min_span = span_of(*min);
@@ -145,17 +149,8 @@ validation_rule_spec parse_validation_rules(const yaml_node &node) {
 	return rules;
 }
 
-int parse_int(const yaml_node &node, std::string_view context) {
-	const auto value = parse_string(node, context);
-	try {
-		return std::stoi(value);
-	} catch (const std::exception &) {
-		throw spec_error(node.line, node.column, std::string(context) + " must be an integer");
-	}
-}
-
-parameter_location parse_location(const yaml_node &node) {
-	const auto value = parse_string(node, "parameter location");
+constexpr parameter_location parse_location(const yaml_node &node) {
+	const auto &value = parse_string(node, "parameter location");
 	if (value == "path") {
 		return parameter_location::path;
 	}
@@ -168,10 +163,10 @@ parameter_location parse_location(const yaml_node &node) {
 	throw spec_error(node.line, node.column, "parameter location must be one of: path, query, header");
 }
 
-http_method parse_method(const yaml_node &node) {
+constexpr http_method parse_method(const yaml_node &node) {
 	std::string value = parse_string(node, "endpoint method");
 	std::transform(value.begin(), value.end(), value.begin(),
-	               [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+	               [](char c) { return c >= 'a' && c <= 'z' ? static_cast<char>(c - 'a' + 'A') : c; });
 	if (value == "GET") {
 		return http_method::get;
 	}
@@ -190,8 +185,8 @@ http_method parse_method(const yaml_node &node) {
 	throw spec_error(node.line, node.column, "endpoint method must be one of: GET, POST, PUT, PATCH, DELETE");
 }
 
-value_kind parse_scalar_kind(const yaml_node &node, std::string_view context) {
-	const auto value = parse_string(node, context);
+constexpr value_kind parse_scalar_kind(const yaml_node &node, std::string_view context) {
+	const auto &value = parse_string(node, context);
 	if (value == "string") {
 		return value_kind::string_value;
 	}
@@ -207,26 +202,26 @@ value_kind parse_scalar_kind(const yaml_node &node, std::string_view context) {
 	throw spec_error(node.line, node.column, std::string(context) + " must be one of: string, int64, double, bool");
 }
 
-std::string derive_endpoint_name(http_method method, std::string_view path) {
-	std::string out = std::string(to_string(method));
-	std::transform(out.begin(), out.end(), out.begin(),
-	               [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+constexpr char ascii_lower(char c) {
+	return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
+}
 
-	bool needs_separator = true;
+constexpr std::string derive_endpoint_name(http_method method, std::string_view path) {
+	std::string out = std::string(to_string(method));
+	std::transform(out.begin(), out.end(), out.begin(), ascii_lower);
+
 	std::size_t start = 0;
 	while (start < path.size()) {
 		const auto end = path.find('/', start);
 		const auto token = path.substr(start, end == std::string_view::npos ? std::string_view::npos : end - start);
 		if (!token.empty()) {
-			if (needs_separator) {
-				out.push_back('_');
-			}
+			out.push_back('_');
 			for (char c : token) {
-				if (std::isalnum(static_cast<unsigned char>(c)) != 0) {
-					out.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
+				c = ascii_lower(c);
+				if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) {
+					out.push_back(c);
 				}
 			}
-			needs_separator = true;
 		}
 		if (end == std::string_view::npos) {
 			break;
@@ -234,20 +229,20 @@ std::string derive_endpoint_name(http_method method, std::string_view path) {
 		start = end + 1;
 	}
 
-	return out.empty() ? "endpoint" : out;
+	return out;
 }
 
-schema parse_schema(const yaml_node &node, bool allow_schema_name = true);
+constexpr schema parse_schema(const yaml_node &node, bool allow_schema_name = true);
 
-schema parse_object_schema(const yaml_node &node, bool allow_schema_name) {
+constexpr schema parse_object_schema(const yaml_node &node, bool allow_schema_name) {
 	reject_unknown_keys(node,
 	                    allow_schema_name
 	                        ? std::initializer_list<std::string_view> {"type", "name", "nullable", "fields", "min",
 	                                                                   "max", "min_length", "max_length"}
-	                        : std::initializer_list<std::string_view> {"type", "nullable", "fields", "min", "max",
-	                                                                   "min_length", "max_length"},
+	                        : std::initializer_list<std::string_view> {"name", "required", "type", "nullable", "fields",
+	                                                                   "min", "max", "min_length", "max_length"},
 	                    "object schema");
-	schema parsed = schema::object();
+	schema parsed;
 	parsed.span = span_of(node);
 	parsed.validation = parse_validation_rules(node);
 	if (allow_schema_name) {
@@ -281,46 +276,22 @@ schema parse_object_schema(const yaml_node &node, bool allow_schema_name) {
 			}
 			parsed.append_field(span_of(field_node), field_name, parse_schema(*field_schema), required);
 		} else {
-			yaml_node inline_schema {
-			    .type = yaml_node::kind::map, .line = field_node.line, .column = field_node.column};
-			for (const auto &entry : field_node.map_values) {
-				if (entry.first == "name" || entry.first == "required") {
-					continue;
-				}
-				inline_schema.map_values.push_back(entry);
-			}
-			parsed.append_field(span_of(field_node), field_name, parse_schema(inline_schema, false), required);
+			// Decode in place so a nested inline field never copies its entire subtree.
+			parsed.append_field(span_of(field_node), field_name, parse_schema(field_node, false), required);
 		}
 	}
 	return parsed;
 }
 
-schema parse_schema(const yaml_node &node, bool allow_schema_name) {
+constexpr schema parse_schema(const yaml_node &node, bool allow_schema_name) {
 	if (node.type == yaml_node::kind::scalar) {
-		schema parsed;
-		switch (parse_scalar_kind(node, "schema type")) {
-		case value_kind::string_value:
-			parsed = schema::string();
-			break;
-		case value_kind::int64_value:
-			parsed = schema::int64();
-			break;
-		case value_kind::double_value:
-			parsed = schema::number();
-			break;
-		case value_kind::bool_value:
-			parsed = schema::boolean();
-			break;
-		case value_kind::object_value:
-		case value_kind::array_value:
-			break;
-		}
+		schema parsed(parse_scalar_kind(node, "schema type"));
 		parsed.span = span_of(node);
 		return parsed;
 	}
 	expect_kind(node, yaml_node::kind::map, "schema");
 	const auto &type_node = required_key(node, "type");
-	const auto type_name = parse_string(type_node, "schema type");
+	const auto &type_name = parse_string(type_node, "schema type");
 
 	if (type_name == "object") {
 		return parse_object_schema(node, allow_schema_name);
@@ -330,8 +301,9 @@ schema parse_schema(const yaml_node &node, bool allow_schema_name) {
 		                    allow_schema_name
 		                        ? std::initializer_list<std::string_view> {"type", "name", "nullable", "items", "min",
 		                                                                   "max", "min_length", "max_length"}
-		                        : std::initializer_list<std::string_view> {"type", "nullable", "items", "min", "max",
-		                                                                   "min_length", "max_length"},
+		                        : std::initializer_list<std::string_view> {"name", "required", "type", "nullable",
+		                                                                   "items", "min", "max", "min_length",
+		                                                                   "max_length"},
 		                    "array schema");
 		schema parsed(value_kind::array_value);
 		parsed.span = span_of(node);
@@ -350,29 +322,13 @@ schema parse_schema(const yaml_node &node, bool allow_schema_name) {
 	}
 
 	reject_unknown_keys(node,
-	                    allow_schema_name ? std::initializer_list<std::string_view> {"type", "name", "nullable", "min",
-	                                                                                 "max", "min_length", "max_length"}
-	                                      : std::initializer_list<std::string_view> {"type", "nullable", "min", "max",
-	                                                                                 "min_length", "max_length"},
+	                    allow_schema_name
+	                        ? std::initializer_list<std::string_view> {"type", "name", "nullable", "min", "max",
+	                                                                   "min_length", "max_length"}
+	                        : std::initializer_list<std::string_view> {"name", "required", "type", "nullable", "min",
+	                                                                   "max", "min_length", "max_length"},
 	                    "schema");
-	schema parsed(value_kind::string_value);
-	switch (parse_scalar_kind(type_node, "schema type")) {
-	case value_kind::string_value:
-		parsed = schema::string();
-		break;
-	case value_kind::int64_value:
-		parsed = schema::int64();
-		break;
-	case value_kind::double_value:
-		parsed = schema::number();
-		break;
-	case value_kind::bool_value:
-		parsed = schema::boolean();
-		break;
-	case value_kind::object_value:
-	case value_kind::array_value:
-		break;
-	}
+	schema parsed(parse_scalar_kind(type_node, "schema type"));
 	parsed.span = span_of(node);
 	parsed.validation = parse_validation_rules(node);
 	if (allow_schema_name) {
@@ -386,26 +342,20 @@ schema parse_schema(const yaml_node &node, bool allow_schema_name) {
 	return parsed;
 }
 
-int parse_status_code(const yaml_node &node) {
-	const auto value = parse_string(node, "response status");
-	if (!value.empty() && std::all_of(value.begin(), value.end(),
-	                                  [](char c) { return std::isdigit(static_cast<unsigned char>(c)) != 0; })) {
-		return parse_int(node, "response status");
-	}
-	if (value.size() >= 3 && std::isdigit(static_cast<unsigned char>(value[0])) != 0 &&
-	    std::isdigit(static_cast<unsigned char>(value[1])) != 0 &&
-	    std::isdigit(static_cast<unsigned char>(value[2])) != 0 &&
-	    (value.size() == 3 || std::isspace(static_cast<unsigned char>(value[3])) != 0)) {
-		try {
-			return std::stoi(value.substr(0, 3));
-		} catch (const std::exception &) {
-		}
+constexpr int parse_status_code(const yaml_node &node) {
+	const auto &value = parse_string(node, "response status");
+	int status {};
+	const auto end = value.data() + value.size();
+	const auto result = std::from_chars(value.data(), end, status);
+	if (result.ec == std::errc {} && status >= 0 &&
+	    (result.ptr == end || (result.ptr == value.data() + 3 && is_space(*result.ptr)))) {
+		return status;
 	}
 	throw spec_error(span_of(node), "spec.invalid_status",
 	                 "response status must be a 3-digit code or '<code> <reason>' string");
 }
 
-parameter_spec parse_parameter(const yaml_node &node) {
+constexpr parameter_spec parse_parameter(const yaml_node &node) {
 	reject_unknown_keys(node, {"name", "in", "location", "type", "required", "min", "max", "min_length", "max_length"},
 	                    "parameter");
 	expect_kind(node, yaml_node::kind::map, "parameter");
@@ -430,7 +380,7 @@ parameter_spec parse_parameter(const yaml_node &node) {
 	return parameter;
 }
 
-request_spec parse_request(const yaml_node &node) {
+constexpr request_spec parse_request(const yaml_node &node) {
 	request_spec request;
 	request.span = span_of(node);
 	if (node.type != yaml_node::kind::map ||
@@ -452,7 +402,7 @@ request_spec parse_request(const yaml_node &node) {
 	return request;
 }
 
-response_spec parse_response(const yaml_node &node) {
+constexpr response_spec parse_response(const yaml_node &node) {
 	response_spec response;
 	response.span = span_of(node);
 	if (node.type != yaml_node::kind::map ||
@@ -476,7 +426,7 @@ response_spec parse_response(const yaml_node &node) {
 	return response;
 }
 
-endpoint_spec parse_endpoint(const yaml_node &node) {
+constexpr endpoint_spec parse_endpoint(const yaml_node &node) {
 	reject_unknown_keys(node, {"name", "method", "path", "request", "response"}, "endpoint");
 	expect_kind(node, yaml_node::kind::map, "endpoint");
 	endpoint_spec endpoint;
@@ -503,7 +453,7 @@ endpoint_spec parse_endpoint(const yaml_node &node) {
 	return endpoint;
 }
 
-resource_spec parse_resource(const yaml_node &node) {
+constexpr resource_spec parse_resource(const yaml_node &node) {
 	reject_unknown_keys(node, {"name", "endpoints"}, "resource");
 	expect_kind(node, yaml_node::kind::map, "resource");
 	resource_spec resource;
@@ -518,9 +468,7 @@ resource_spec parse_resource(const yaml_node &node) {
 	return resource;
 }
 
-} // namespace
-
-spec_ast decode_spec_ast(const yaml_node &document) {
+constexpr spec_ast decode_spec_ast(const yaml_node &document) {
 	spec_ast spec;
 	spec.span = span_of(document);
 
