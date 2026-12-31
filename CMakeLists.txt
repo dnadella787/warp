@@ -47,6 +47,8 @@ if (warp_BUILD_DB)
             GIT_TAG 8.0.1
             UPDATE_DISCONNECTED ON)
     FetchContent_MakeAvailable(libpqxx)
+    # The default static libpqxx is linked into the shared warp_db_postgres library.
+    set_target_properties(pqxx PROPERTIES POSITION_INDEPENDENT_CODE ON)
 endif ()
 
 if (warp_BUILD_BENCHMARKS)

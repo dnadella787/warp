@@ -16,11 +16,25 @@ The current tree includes:
 
 ### Build
 
+Use Docker Compose v2 for the Linux C++20 build used in CI. Run these commands from the checkout.
+
+```bash
+docker compose up -d --build dev
+docker compose exec dev bash scripts/linux_baseline.sh OFF
+```
+
+This builds Warp without PostgreSQL, runs the tests and users examples, and stages an install.
+For PostgreSQL, incremental builds, debugging and verification results, see the
+[Linux development guide](docs/linux.md).
+
+### Native build
+
 Requirements:
 
 - CMake `3.20+`
 - a C++20 compiler
 - Boost `1.90+` with `Boost::json`
+- OpenSSL development files and the `openssl` CLI for test certificates
 - PostgreSQL client libraries only when `warp_BUILD_DB=ON`
 
 Configure and build:

@@ -143,6 +143,7 @@ add_warp_runtime_gtest_suite(warp_http_smoke_tests
     smoke/body_and_response_builder_smoke_test.cpp
     smoke/server_builder_smoke_test.cpp
 )
+target_link_libraries(warp_http_smoke_tests PRIVATE OpenSSL::Crypto)
 
 set(warp_http_integration_test_sources
     support/integration/http_integration_harness.cpp

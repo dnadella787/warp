@@ -1,0 +1,27 @@
+services:
+  dev:
+    build: docker/dev
+    command: sleep infinity
+    init: true
+    volumes:
+      - .:/warp:ro
+      - build:/build
+      - ccache:/ccache
+    environment:
+      CCACHE_DIR: /ccache
+      CMAKE_GENERATOR: Ninja
+      CMAKE_BUILD_TYPE: Debug
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
+      CMAKE_EXPORT_COMPILE_COMMANDS: "ON"
+      CMAKE_BUILD_PARALLEL_LEVEL: ${CMAKE_BUILD_PARALLEL_LEVEL:-3}
+      WARP_DB_HOST: host.docker.internal
+      WARP_DB_PORT: ${WARP_DB_PORT:-5432}
+      WARP_DB_USER: ${WARP_DB_USER:-localdbusr}
+      WARP_DB_PASSWORD: ${WARP_DB_PASSWORD:-localdbpwd}
+      WARP_DB_NAME: ${WARP_DB_NAME:-warp-db}
+    extra_hosts:
+      - host.docker.internal:host-gateway
+
+volumes:
+  build:
+  ccache:
