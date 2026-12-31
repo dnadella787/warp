@@ -1,4 +1,5 @@
 #include "typed_items.hpp"
+#include "warp/http/embedded.hpp"
 #include "support/integration/http_integration_harness.hpp"
 #include "typed_endpoints_resources.hpp"
 
@@ -26,7 +27,9 @@ struct items {
 		co_await boost::asio::post(boost::asio::use_awaitable);
 		++calls;
 		if (!req.publish) {
-			co_return warp::response::conflict("unpublished");
+			auto error = warp::response::conflict("unpublished");
+			error.set("X-Reason", "draft");
+			co_return error;
 		}
 		if (req.id == 13) {
 			throw std::runtime_error("handler failed");
@@ -69,6 +72,7 @@ void check_endpoints() {
 	EXPECT_TRUE(created.keep_alive());
 	const auto raw = post("42?publish=false");
 	EXPECT_EQ(raw.result(), status::conflict);
+	EXPECT_EQ(raw["X-Reason"], "draft");
 	EXPECT_EQ(raw.body(), warp::response::conflict("unpublished").body());
 	EXPECT_EQ(post("13?publish=true").result(), status::internal_server_error);
 	EXPECT_EQ(observed.lock()->calls.load(), 3);
@@ -83,6 +87,15 @@ void check_endpoints() {
 
 TEST(TypedEndpointIntegrationTest, Handwritten) {
 	check_endpoints<handwritten_items::items_create_endpoint_spec, handwritten_items::items_health_endpoint_spec>();
+}
+
+constexpr unsigned char items_yaml[] = {
+#embed "../../examples/codegen/items_api.yaml"
+};
+
+TEST(TypedEndpointIntegrationTest, Embedded) {
+	using api = warp::api<items_yaml>;
+	check_endpoints<http::embedded_endpoint<api, "create">, http::embedded_endpoint<api, "health">>();
 }
 
 TEST(TypedEndpointIntegrationTest, Generated) {

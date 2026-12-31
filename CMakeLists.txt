@@ -262,6 +262,7 @@ set(warp_public_headers
     include/warp/validation.hpp
     include/warp/detail/type_traits.hpp
     include/warp/codegen/contract.hpp
+    include/warp/codegen/parameter_location.hpp
     include/warp/codegen/embedded_yaml.hpp
     include/warp/codegen/detail/diagnostics.hpp
     include/warp/codegen/detail/spec_ast_decoder.hpp
@@ -282,6 +283,8 @@ set(warp_public_headers
     include/warp/http/contracts.hpp
     include/warp/http/detail/url_component_decode.hpp
     include/warp/http/endpoint.hpp
+    include/warp/http/reflected.hpp
+    include/warp/http/embedded.hpp
     include/warp/http/http.hpp
     include/warp/logging/logger.hpp
     include/warp/logging/sink.hpp

@@ -542,10 +542,10 @@ struct validated_request_contract {
 	}
 };
 
-template <typename Response>
+template <typename Response, unsigned Status = Response::status_code>
 struct json_response_contract {
 	using response_type = Response;
-	static constexpr unsigned status_code = Response::status_code;
+	static constexpr unsigned status_code = Status;
 	static constexpr bool has_body = true;
 
 	static decltype(auto) body(const Response &value) {
@@ -557,10 +557,10 @@ struct json_response_contract {
 	}
 };
 
-template <typename Response>
+template <typename Response, unsigned Status = Response::status_code>
 struct empty_response_contract {
 	using response_type = Response;
-	static constexpr unsigned status_code = Response::status_code;
+	static constexpr unsigned status_code = Status;
 	static constexpr bool has_body = false;
 };
 

@@ -160,6 +160,7 @@ set(warp_http_integration_test_sources
     integration/http_tls_integration_test.cpp
     integration/generated_api_integration_test.cpp
     integration/typed_endpoint_integration_test.cpp
+    integration/reflected_endpoint_integration_test.cpp
     integration/generated_query_routing_integration_test.cpp
     integration/generated_singleton_required_query_integration_test.cpp
     integration/generated_nested_validation_integration_test.cpp

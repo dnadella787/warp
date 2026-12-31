@@ -107,7 +107,7 @@ from the contract. Strings, nested types and lists use compiler-owned static
 storage. The lower-level `parse_embedded_yaml` in
 `<warp/codegen/embedded_yaml.hpp>` returns a temporary owning tree that must be
 consumed within constant evaluation. Neither path parses YAML at startup or
-per request. Continue using the CLI for HTTP binding and resource registration.
+per request. Use the CLI for bulk resource registration.
 
 Embedded input is limited to 256 KiB. Both paths allow up to 8,192 nonblank,
 noncomment lines and 64 nested blocks. Compiler evaluation budgets can impose
@@ -283,34 +283,65 @@ exercise both definitions on the same HTTP session implementation.
 
 ### Define contracts in C++
 
-Start with [typed_items.hpp](../examples/typed_items.hpp). It includes only the public endpoint header and
-standard library headers. Each binding pairs a member pointer with its wire name. The JSON binding reads
-the entire body.
+The [handwritten example](../examples/typed_items.hpp) uses
+`<warp/http/reflected.hpp>` to derive a request contract from member annotations.
 
 ```cpp
-using create_fields = http::request_fields<
-    create_request,
-    http::path_field_binding<&create_request::id, "id">,
-    http::query_field_binding<&create_request::publish, "publish">,
-    http::header_field_binding<&create_request::x_trace, "x-trace">,
-    http::json_body_field_binding<&create_request::body>>;
+namespace http = warp::http;
+
+struct create_request {
+    [[= http::path_param, = warp::minimum{1}]] std::int64_t id;
+    [[= http::query_param]] bool publish;
+    [[= http::header_param, = warp::wire_name{"x-trace"}]] std::string x_trace;
+    std::string body;
+};
 
 using items_create_endpoint_spec = http::endpoint<
     http::route_spec<http::method::post, "/items/{id}", http::required_query<"publish">>,
-    http::validated_request_contract<create_fields, validate_create>,
+    http::reflected_request<create_request>,
     http::response_contract_traits<create_response>>;
 ```
 
-- Use a default-constructible request. A query or header member of type `std::optional<T>` may be absent.
-  A required query constraint controls route selection independently of field binding.
-- Pass `create_fields` directly for an unvalidated input. To validate, give the validator a `request_type`
-  and a static `validate(const request_type &)` returning `std::optional<http::binding_error>`.
-  The example calls `http::validate_min_value("path parameter", "id", req.id, 1)`.
+- Use a default-constructible aggregate without base classes. Each parameter has one
+  location. Its wire name defaults to the member name. Query and header members
+  can be optional. A member named `body` without a parameter location consumes
+  the entire JSON body. Annotate JSON objects with `[[= warp::model{}]]`.
+- Route selection happens before binding. In this example a missing `publish`
+  misses the route (404). A matching route with an invalid boolean returns 400.
+- Warp binds parameters in declaration order and converts the body once. Structural
+  errors, including malformed JSON (400) and unsupported media types (415), take
+  precedence over constraints. After binding, Warp validates parameters in order
+  and then the body, even when `body` appears first in the struct. A violation
+  skips the handler and returns 400 with code `constraint_violation` and a wire
+  path such as `items[1].display-name`.
+- For additional checks, wrap the input in
+  `http::validated_request_contract<http::reflected_request<create_request>, Validator>`.
+  Give the validator a `request_type` and a static `validate(const request_type &)`
+  returning `std::optional<http::binding_error>`. Explicit `http::request_fields`
+  bindings and custom parse contracts retain their existing behavior.
 - For a result with a static `status_code` and a `body` member, use `http::json_response_contract<T>`.
   For custom JSON output, specialize `warp::http::response_contract_traits<T>` or pass a contract with
   `response_type`, `status_code`, `has_body = true` and a static `body(response_type &&)` accessor.
   The returned value must support Boost.JSON conversion. For an empty response, give the result a
   static `status_code` and use `http::empty_response_contract<T>`.
+
+### Bind an embedded operation
+
+Include `<warp/http/embedded.hpp>` and link `warp::warp_http`. The
+[embedded server](../examples/codegen/embedded_server.cpp) registers individual
+handlers without generating headers. With the shared `api` alias above, write
+
+```cpp
+using create = warp::http::embedded_endpoint<api, "create_user">;
+warp::server::server_builder builder;
+builder.route<create>(create_user);
+```
+
+For repeated operation names use `embedded_endpoint<api, "users", "health">`.
+The endpoint uses the YAML method, path, query constraints, response status and
+body policy. It applies the same automatic input checks as the handwritten
+contract. Response serialization runs independently of validation. Call
+`warp::validate(result)` explicitly if you need to check a response.
 
 ### Generate the same contracts
 

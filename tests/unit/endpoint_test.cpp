@@ -1,4 +1,4 @@
-#include "warp/http/endpoint.hpp"
+#include "warp/http/embedded.hpp"
 
 #include <gtest/gtest.h>
 
@@ -53,6 +53,113 @@ struct service {
 		return {};
 	}
 };
+
+struct counted_body {
+	static inline int parses;
+	static inline int validations;
+	std::unique_ptr<int> number;
+};
+
+counted_body tag_invoke(boost::json::value_to_tag<counted_body>, const boost::json::value &json) {
+	++counted_body::parses;
+	return {std::make_unique<int>(boost::json::value_to<int>(json))};
+}
+
+} // namespace
+
+// Count actual field visits, independently of JSON conversion and custom validation.
+template <>
+struct warp::codegen::json_object_contract<counted_body> {
+	struct field {
+		using value_type = int;
+		const char *wire_name;
+		json_field_validation<int> validation;
+		const int *get(const counted_body &body) const {
+			++counted_body::validations;
+			return body.number.get();
+		}
+	};
+	static constexpr auto type_name = "counted_body";
+	static constexpr auto fields = std::make_tuple(field {"number", {.min = 1}});
+};
+
+namespace {
+
+struct counted_request {
+	counted_body body;
+	[[ = http::query_param, = warp::minimum {1} ]] int page;
+};
+
+struct custom_check {
+	using request_type = counted_request;
+	static inline int calls;
+
+	static std::optional<http::binding_error> validate(const counted_request &req) {
+		++calls;
+		return http::validate_max_value("query parameter", "page", req.page, 10);
+	}
+};
+
+TEST(EndpointTest, ReflectedBindingChecksEachStageOnceAndShortCircuits) {
+	using contract = http::validated_request_contract<http::reflected_request<counted_request>, custom_check>;
+	using operation = http::endpoint<endpoint::route_type, contract, endpoint::response_contract_type>;
+	int calls = 0;
+	auto handler = operation::bind([&](counted_request req) {
+		EXPECT_EQ(*req.body.number, 42);
+		++calls;
+		return result {};
+	});
+	static_assert(std::same_as<std::invoke_result_t<decltype(handler) &, const warp::request &>, warp::response>);
+	auto run = [&](std::string page, std::string body, status expected, int parses, int validations, int custom) {
+		counted_body::parses = counted_body::validations = custom_check::calls = calls = 0;
+		warp::request req(warp::method::post, "/items?page=" + page, 10);
+		req.set("Content-Type", "application/json");
+		req.body() = std::move(body);
+		const auto response = handler(req);
+		EXPECT_EQ(response.result(), expected);
+		EXPECT_EQ(response.version(), 10u);
+		EXPECT_FALSE(response.keep_alive());
+		EXPECT_EQ(counted_body::parses, parses);
+		EXPECT_EQ(counted_body::validations, validations);
+		EXPECT_EQ(custom_check::calls, custom);
+		EXPECT_EQ(calls, expected == status::no_content ? 1 : 0);
+	};
+	run("bad", "42", status::bad_request, 0, 0, 0);
+	run("0", "0", status::bad_request, 1, 0, 0);
+	run("1", "0", status::bad_request, 1, 1, 0);
+	run("11", "42", status::bad_request, 1, 1, 1);
+	run("1", "42", status::no_content, 1, 1, 1);
+}
+
+constexpr unsigned char scores_yaml[] = {
+#embed "../fixtures/codegen/scalar_arrays.yaml"
+};
+
+TEST(EndpointTest, ValidatesScalarArrayLeavesButSerializesResponsesIndependently) {
+	using submit = http::embedded_endpoint<warp::api<scores_yaml>, "submit">;
+	auto handler = submit::bind([](submit::request_type) {
+		submit::response_type response {.body = 1.0};
+		EXPECT_TRUE(warp::validate(response));
+		return response;
+	});
+	warp::request req(warp::method::post, "/scores", 11);
+	req.set("Content-Type", "application/json");
+	req.body() = R"({"row-values":[[0]],"tags":[]})";
+	const auto invalid = handler(req);
+	ASSERT_EQ(invalid.result(), status::bad_request);
+	EXPECT_NE(invalid.body().find("row-values[0][0]"), std::string::npos);
+	req.body() = R"({"tags":["abc"]})";
+	const auto valid = handler(req);
+	EXPECT_EQ(valid.result(), status::ok);
+	EXPECT_DOUBLE_EQ(boost::json::parse(valid.body()).as_double(), 1.0);
+}
+
+struct unconstrained {
+	[[= http::header_param]] std::optional<std::string> token;
+};
+static_assert(
+    std::same_as<http::reflected_request<unconstrained>,
+                 http::request_fields<unconstrained, http::header_field_binding<&unconstrained::token, "token">>>);
 
 TEST(EndpointTest, ParsesAndValidatesMoveOnlyRequestOnce) {
 	input::parses = validator::validations = 0;

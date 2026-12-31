@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "warp/codegen/detail/diagnostics.hpp"
+#include "warp/codegen/parameter_location.hpp"
 
 namespace warp::codegen {
 
@@ -112,12 +113,6 @@ struct schema {
 		return *this;
 	}
 	schema &set_element(schema element_schema);
-};
-
-enum class parameter_location {
-	path,
-	query,
-	header,
 };
 
 [[nodiscard]] std::string_view to_string(parameter_location location) noexcept;

@@ -52,3 +52,6 @@ target_link_libraries(users_resource_example
 add_executable(embedded_users_example consumer/embedded_main.cpp codegen/embedded_users.cpp)
 target_include_directories(embedded_users_example PRIVATE codegen)
 target_link_libraries(embedded_users_example PRIVATE warp_json)
+
+add_executable(embedded_server codegen/embedded_server.cpp codegen/embedded_users.cpp)
+target_link_libraries(embedded_server PRIVATE warp_http)

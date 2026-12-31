@@ -187,23 +187,38 @@ consteval bool has_validation() {
 
 template <typename T>
     requires detail::validatable<T>
+[[nodiscard]] std::optional<validation_error> validate(const T &value);
+
+namespace detail {
+
+// Return a path relative to the field. HTTP bindings supply the parameter
+// location or JSON root, while model validation prefixes the wire name.
+template <typename Field, typename Model>
+std::optional<validation_error> validate_field(const Field &field, const Model &value) {
+	const auto *item = field.get(value);
+	if (!item)
+		return std::nullopt;
+	const auto &rules = field.validation;
+	if constexpr (requires { rules.min_length; } || requires { rules.min; }) {
+		if (!rules.empty())
+			return validate_scalar(*item, rules);
+	} else if constexpr (has_validation<typename Field::value_type>()) {
+		return warp::validate(*item);
+	}
+	return std::nullopt;
+}
+
+} // namespace detail
+
+template <typename T>
+    requires detail::validatable<T>
 [[nodiscard]] std::optional<validation_error> validate(const T &value) {
 	if constexpr (!detail::has_validation<T>()) {
 		return std::nullopt;
 	} else if constexpr (codegen::json_contract_type<T>) {
 		std::optional<validation_error> error;
 		auto check = [&]<typename Field>(const Field &field) {
-			const auto *item = field.get(value);
-			if (!item) {
-				return false;
-			}
-			const auto &rules = field.validation;
-			if constexpr (requires { rules.min_length; } || requires { rules.min; }) {
-				if (!rules.empty())
-					error = detail::validate_scalar(*item, rules);
-			} else if constexpr (detail::has_validation<typename Field::value_type>()) {
-				error = warp::validate(*item);
-			}
+			error = detail::validate_field(field, value);
 			// Only build the wire path while unwinding a failed traversal.
 			if (error) {
 				if constexpr (codegen::json_contract_type<typename Field::value_type>)

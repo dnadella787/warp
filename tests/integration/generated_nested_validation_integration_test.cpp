@@ -11,6 +11,7 @@
 #include <string>
 
 #include "warp/warp.hpp"
+#include "warp/http/embedded.hpp"
 
 namespace warp::tests {
 
@@ -18,8 +19,13 @@ namespace http = boost::beast::http;
 namespace support = integration_support;
 namespace generated = ::generated_nested_api;
 
-TEST(GeneratedNestedValidationIntegrationTest, PreservesDoubleBoundsForParametersAndFields) {
-	using contract = generated::batches_create_batch_endpoint_spec::request_contract_type;
+constexpr unsigned char nested_yaml[] = {
+#embed "../fixtures/codegen/nested_validation_api.yaml"
+};
+using nested_api = warp::api<nested_yaml>;
+
+template <typename contract>
+void check_double_bounds() {
 	auto parse = [](std::string threshold, std::string score) {
 		warp::request req(warp::method::post, "/batches?threshold=" + threshold, 11);
 		req.set(http::field::content_type, "application/json");
@@ -34,12 +40,17 @@ TEST(GeneratedNestedValidationIntegrationTest, PreservesDoubleBoundsForParameter
 	EXPECT_FALSE(parse("0.12345675", "0.12345680").has_value());
 }
 
-TEST(GeneratedNestedValidationIntegrationTest, ValidatesTopLevelNestedArraysBeforeInvokingHandler) {
-	using endpoint = generated::batches_import_rows_endpoint_spec;
+TEST(GeneratedNestedValidationIntegrationTest, PreservesDoubleBoundsForParametersAndFields) {
+	check_double_bounds<generated::batches_create_batch_endpoint_spec::request_contract_type>();
+	check_double_bounds<warp::http::embedded_endpoint<nested_api, "create_batch">::request_contract_type>();
+}
+
+template <typename endpoint>
+void check_rows() {
 	int calls = 0;
-	auto handler = endpoint::bind([&](endpoint::request_type) {
+	auto handler = endpoint::bind([&](typename endpoint::request_type) {
 		++calls;
-		return endpoint::response_type {};
+		return typename endpoint::response_type {};
 	});
 	warp::request req(warp::method::post, "/rows", 11);
 	req.set(http::field::content_type, "application/json");
@@ -52,8 +63,13 @@ TEST(GeneratedNestedValidationIntegrationTest, ValidatesTopLevelNestedArraysBefo
 	EXPECT_EQ(body.at("error").as_string(), "invalid JSON body field '[1][1].count': must be >= 1");
 }
 
-TEST(GeneratedNestedValidationIntegrationTest, ValidatesOptionalArrayAfterRequiredArrayAndParameters) {
-	using contract = generated::batches_create_batch_endpoint_spec::request_contract_type;
+TEST(GeneratedNestedValidationIntegrationTest, ValidatesTopLevelNestedArraysBeforeInvokingHandler) {
+	check_rows<generated::batches_import_rows_endpoint_spec>();
+	check_rows<warp::http::embedded_endpoint<nested_api, "import_rows">>();
+}
+
+template <typename contract>
+void check_batch() {
 	warp::request req(warp::method::post, "/batches", 11);
 	req.set(http::field::content_type, "application/json");
 	req.body() = R"({"counts":[],"items":[]})";
@@ -72,6 +88,11 @@ TEST(GeneratedNestedValidationIntegrationTest, ValidatesOptionalArrayAfterRequir
 	parsed = contract::parse(req);
 	ASSERT_FALSE(parsed.has_value());
 	EXPECT_TRUE(parsed.error().message.starts_with("invalid query parameter 'threshold'"));
+}
+
+TEST(GeneratedNestedValidationIntegrationTest, ValidatesOptionalArrayAfterRequiredArrayAndParameters) {
+	check_batch<generated::batches_create_batch_endpoint_spec::request_contract_type>();
+	check_batch<warp::http::embedded_endpoint<nested_api, "create_batch">::request_contract_type>();
 }
 
 class generated_nested_validation_resource {
