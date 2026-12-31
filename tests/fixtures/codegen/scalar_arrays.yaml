@@ -7,6 +7,9 @@ endpoints:
       body:
         type: object
         fields:
+          - name: contract-assert
+            type: bool
+            required: false
           - name: row-values
             type: array
             required: false

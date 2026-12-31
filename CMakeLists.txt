@@ -111,6 +111,7 @@ set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 add_library(warp_cxx26 INTERFACE)
 target_compile_features(warp_cxx26 INTERFACE cxx_std_26)
 target_compile_options(warp_cxx26 INTERFACE $<$<COMPILE_LANGUAGE:CXX>:-freflection>)
+target_link_libraries(warp_cxx26 INTERFACE Boost::headers)
 
 add_library(warp_json INTERFACE)
 target_include_directories(warp_json INTERFACE $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)

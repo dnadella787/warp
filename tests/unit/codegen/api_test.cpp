@@ -83,6 +83,7 @@ TEST(EmbeddedApi, NestedModelsKeepWireNamesAndValidateSeparately) {
 TEST(EmbeddedApi, ScalarLeavesPreserveBoundsAndIndices) {
 	using submit = warp::api<arrays>::request<"submit">;
 	using body = decltype(submit::body);
+	static_assert(std::same_as<decltype(body::contract_assert_), std::optional<bool>>);
 	static_assert(std::same_as<decltype(body::row_values), std::optional<std::vector<std::vector<std::int64_t>>>>);
 	const auto json = boost::json::parse(R"({"row-values":[[],[9007199254740993,9007199254740992]],"tags":["long"]})");
 	auto value = boost::json::value_to<body>(json);

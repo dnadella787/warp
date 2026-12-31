@@ -187,7 +187,8 @@ Schema rules:
 - Path parameters must be present in both the route path and the request parameter list
 - Validation rules are supported on request parameters and request JSON body fields:
   `min`, `max`, `min_length`, `max_length`
-- Double bounds retain round-trip precision in generated C++ for both parameters and JSON fields.
+- Use finite decimal bounds for embedded YAML. The CLI also accepts legacy
+  hexadecimal floating-point bounds. Double bounds retain round-trip precision.
 - Invalid rule/type combinations and inverted ranges are rejected during model normalization
 - Nullable schemas are reserved for future support and currently rejected during model normalization
 - Generated type names and route-adapter aliases use `snake_case`

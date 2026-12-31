@@ -36,6 +36,8 @@ printf 'endpoints:\n  - path: /\n    typo: 1' > input.yaml
 reject "line 3, column 5: [spec.unknown_key] endpoint contains unknown key 'typo'"
 printf 'endpoints:\n  - path: /\n    request: bogus' > input.yaml
 reject "line 3, column 13: [spec.parse] schema type must be one of"
+printf 'endpoints:\n  - path: /\n    response:\n      type: double\n      min: nan' > input.yaml
+reject "line 5, column 11: [spec.parse] validation rule 'min' must be a finite numeric scalar"
 printf 'endpoints:\n  -' > input.yaml
 reject "line 2, column 3: [spec.parse] expected nested block after list item"
 for ((i=0; i<65; ++i)); do printf '%*sx:\n' "$i" ''; done > input.yaml

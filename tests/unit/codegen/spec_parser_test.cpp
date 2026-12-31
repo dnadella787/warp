@@ -295,6 +295,21 @@ resources:
 	EXPECT_DOUBLE_EQ(std::get<double>(*rating.value->validation.max), 5.0);
 }
 
+TEST(SpecParserTest, AcceptsLegacyHexBoundsAndRejectsNonFiniteBounds) {
+	const auto parse = [](std::string bound) {
+		return parse_api_spec("endpoints:\n  - path: /\n    response:\n      type: double\n      min: " + bound);
+	};
+	const auto spec = parse("-0x1.8p+1");
+	const auto &body = spec.resources.front().endpoints.front().response.body;
+	ASSERT_TRUE(body && body->validation.min);
+	EXPECT_EQ(std::get<double>(*body->validation.min), -3.0);
+	for (auto bound : {"nan", "inf", "-inf"}) {
+		const auto item = capture_spec_diagnostic([&] { static_cast<void>(parse(bound)); });
+		EXPECT_EQ(item.span.line, 5U);
+		EXPECT_NE(item.message.find("finite numeric scalar"), std::string::npos);
+	}
+}
+
 TEST(SpecParserTest, RejectsInvalidValidationRuleLiterals) {
 	const auto item = capture_spec_diagnostic([&] {
 		static_cast<void>(parse_api_spec(R"(

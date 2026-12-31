@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <charconv>
+#include <cmath>
 #include <initializer_list>
 #include <limits>
 #include <string>
@@ -97,8 +98,22 @@ constexpr std::optional<double> parse_double_literal(std::string_view text) {
 	}
 	double value {};
 	const auto end = text.data() + text.size();
+	// Preserve the CLI's legacy hexadecimal input. GCC 16 only parses it at runtime.
+	if !consteval {
+		const bool negative = text.starts_with('-');
+		const auto magnitude = text.substr(negative ? 1 : 0);
+		if (magnitude.starts_with("0x") || magnitude.starts_with("0X")) {
+			const auto digits = magnitude.substr(2);
+			if (digits.starts_with('-'))
+				return std::nullopt;
+			const auto result = std::from_chars(digits.data(), end, value, std::chars_format::hex);
+			if (result.ec != std::errc {} || result.ptr != end || !std::isfinite(value))
+				return std::nullopt;
+			return negative ? -value : value;
+		}
+	}
 	const auto result = boost::charconv::detail::fast_float::from_chars(text.data(), end, value);
-	if (result.ec == std::errc {} && result.ptr == end) {
+	if (result.ec == std::errc {} && result.ptr == end && std::isfinite(value)) {
 		return value;
 	}
 	return std::nullopt;
@@ -112,7 +127,7 @@ constexpr numeric_validation_value parse_numeric_validation_value(const yaml_nod
 	if (const auto parsed = parse_double_literal(value); parsed.has_value()) {
 		return *parsed;
 	}
-	throw spec_error(node.line, node.column, std::string(context) + " must be a numeric scalar");
+	throw spec_error(node.line, node.column, std::string(context) + " must be a finite numeric scalar");
 }
 
 constexpr std::size_t parse_length_validation_value(const yaml_node &node, std::string_view context) {
