@@ -5,6 +5,7 @@
 #include <utility>
 
 #include "warp/server/server_builder.hpp"
+#include "warp/http/embedded.hpp"
 
 namespace generated = generated_query_routing_api;
 
@@ -57,6 +58,19 @@ using summary_projection_route =
     warp::http::route_spec<warp::method::get, "/reports/{report_id}", warp::http::required_query<"summary">,
                            warp::http::required_query<"fields">>;
 using fallback_route = warp::http::route_spec<warp::method::get, "/reports/{report_id}">;
+constexpr unsigned char reports_yaml[] = {
+#embed "../fixtures/codegen/query_routing_api.yaml"
+};
+using reports = warp::api<reports_yaml>;
+static_assert(std::same_as<warp::http::embedded_endpoint<reports, "fetch_report">,
+                           warp::http::embedded_endpoint<reports, "reports", "fetch_report">>);
+static_assert(std::same_as<warp::http::embedded_endpoint<reports, "fetch_report_summary">::route_type, summary_route>);
+static_assert(
+    std::same_as<warp::http::embedded_endpoint<reports, "fetch_report_projection">::route_type, projection_route>);
+static_assert(std::same_as<warp::http::embedded_endpoint<reports, "fetch_report_summary_projection">::route_type,
+                           summary_projection_route>);
+static_assert(std::same_as<warp::http::embedded_endpoint<reports, "fetch_report">::route_type, fallback_route>);
+
 using exact_mode_route =
     warp::http::route_spec<warp::method::get, "/items", warp::http::required_query_value<"mode", "full">>;
 using broad_mode_route = warp::http::route_spec<warp::method::get, "/items", warp::http::required_query<"mode">>;

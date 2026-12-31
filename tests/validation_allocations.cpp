@@ -12,7 +12,8 @@ namespace {
 std::size_t allocations = 0;
 
 struct[[= warp::model {}]] user {
-	[[= warp::min_length {3}]] std::string name;
+	// Constructing even one wire path would exceed libstdc++'s inline string capacity.
+	[[ = warp::wire_name {"preferred-display-name"}, = warp::min_length {3} ]] std::string name;
 	[[= warp::max_length {5}]] std::optional<std::string> nickname;
 };
 

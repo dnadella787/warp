@@ -108,6 +108,7 @@ struct reflected_input {
 } // namespace detail
 
 template <typename Request>
+    requires std::is_class_v<Request>
 using reflected_request = typename detail::reflected_input<Request>::type;
 
 } // namespace warp::http

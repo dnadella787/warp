@@ -22,12 +22,17 @@ consteval method embedded_method(codegen::http_method verb) {
 	throw "Unknown embedded HTTP method";
 }
 
+// Status belongs to the operation. Keep the contract independent of the lookup spelling.
+template <typename Response, unsigned Status, bool HasBody>
+struct embedded_output
+    : std::conditional_t<HasBody, json_response_contract<Response>, empty_response_contract<Response>> {
+	static constexpr unsigned status_code = Status;
+};
+
 template <typename Api, fixed_string... Name>
 struct embedded_operation {
 	static constexpr auto &op = Api::contract.operation(Name...);
-	using response = typename Api::template response<Name...>;
-	using output = std::conditional_t<op.response_body != nullptr, json_response_contract<response, op.status>,
-	                                  empty_response_contract<response, op.status>>;
+	using output = embedded_output<typename Api::template response<Name...>, op.status, op.response_body != nullptr>;
 
 	template <std::size_t I>
 	static constexpr auto constraint = op.constraints[I];

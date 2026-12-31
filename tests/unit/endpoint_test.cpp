@@ -41,12 +41,23 @@ struct validator {
 	}
 };
 
+struct result;
+using empty_output = http::empty_response_contract<result>;
+
 struct result {
 	static constexpr unsigned status_code = 204;
 };
-using endpoint =
-    http::endpoint<http::route_spec<warp::method::post, "/items">, http::validated_request_contract<input, validator>,
-                   http::empty_response_contract<result>>;
+using endpoint = http::endpoint<http::route_spec<warp::method::post, "/items">,
+                                http::validated_request_contract<input, validator>, empty_output>;
+
+struct reply;
+using json_output = http::json_response_contract<reply>;
+
+struct reply {
+	static constexpr unsigned status_code = 201;
+	int body;
+};
+static_assert(json_output::status_code == 201);
 
 struct service {
 	result create(payload) const noexcept {
@@ -153,6 +164,15 @@ TEST(EndpointTest, ValidatesScalarArrayLeavesButSerializesResponsesIndependently
 	EXPECT_EQ(valid.result(), status::ok);
 	EXPECT_DOUBLE_EQ(boost::json::parse(valid.body()).as_double(), 1.0);
 }
+
+union overlapping_fields {
+	[[= http::query_param]] int count;
+	[[= http::query_param]] int offset;
+};
+
+template <typename T>
+concept reflected_input = requires { typename http::reflected_request<T>; };
+static_assert(!reflected_input<overlapping_fields>);
 
 struct unconstrained {
 	[[= http::header_param]] std::optional<std::string> token;
