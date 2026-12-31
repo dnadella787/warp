@@ -44,6 +44,7 @@ struct json_field_validation<std::string> {
 
 template <warp::detail::validated_numeric_type T>
 struct json_field_validation<T> {
+	using scalar_type = T;
 	std::optional<T> min {};
 	std::optional<T> max {};
 
@@ -51,6 +52,10 @@ struct json_field_validation<T> {
 		return !min && !max;
 	}
 };
+
+// Constraints on an array field apply to each scalar leaf.
+template <typename T, typename Allocator>
+struct json_field_validation<std::vector<T, Allocator>> : json_field_validation<T> {};
 
 template <bool Required, typename MemberPtr>
 struct json_field_descriptor {
@@ -137,6 +142,25 @@ std::optional<std::string> check_range(T value, std::optional<T> min, std::optio
 	return max ? check_max(value, *max, prefix) : std::nullopt;
 }
 
+template <typename T, typename Rules>
+std::optional<validation_error> validate_scalar(const T &item, const Rules &rules) {
+	if constexpr (std::same_as<T, std::string>) {
+		if (auto message = check_range(item.size(), rules.min_length, rules.max_length, "length "))
+			return validation_error {{}, std::move(*message)};
+	} else if constexpr (validated_numeric_type<T>) {
+		if (auto message = check_range(item, rules.min, rules.max))
+			return validation_error {{}, std::move(*message)};
+	} else {
+		for (std::size_t i = 0; i < item.size(); ++i) {
+			if (auto error = validate_scalar(item[i], rules)) {
+				error->field_path.insert(0, "[" + std::to_string(i) + "]");
+				return error;
+			}
+		}
+	}
+	return std::nullopt;
+}
+
 template <typename T>
 inline constexpr bool validatable = codegen::json_contract_type<T>;
 
@@ -174,23 +198,17 @@ template <typename T>
 				return false;
 			}
 			const auto &rules = field.validation;
-			std::optional<std::string> message;
-			if constexpr (requires { rules.min_length; }) {
-				message = detail::check_range(item->size(), rules.min_length, rules.max_length, "length ");
-			} else if constexpr (requires { rules.min; }) {
-				message = detail::check_range(*item, rules.min, rules.max);
+			if constexpr (requires { rules.min_length; } || requires { rules.min; }) {
+				if (!rules.empty())
+					error = detail::validate_scalar(*item, rules);
 			} else if constexpr (detail::has_validation<typename Field::value_type>()) {
 				error = warp::validate(*item);
-				// Only build the wire path while unwinding a failed traversal.
-				if (error) {
-					if constexpr (codegen::json_contract_type<typename Field::value_type>) {
-						error->field_path.insert(0, ".");
-					}
-					error->field_path.insert(0, field.wire_name);
-				}
 			}
-			if (message) {
-				error = validation_error {field.wire_name, std::move(*message)};
+			// Only build the wire path while unwinding a failed traversal.
+			if (error) {
+				if constexpr (codegen::json_contract_type<typename Field::value_type>)
+					error->field_path.insert(0, ".");
+				error->field_path.insert(0, field.wire_name);
 			}
 			return error.has_value();
 		};

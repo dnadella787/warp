@@ -255,6 +255,7 @@ install(TARGETS ${warp_install_targets}
 
 set(warp_public_headers
     include/warp/warp.hpp
+    include/warp/api.hpp
     include/warp/model.hpp
     include/warp/json.hpp
     include/warp/validation.hpp

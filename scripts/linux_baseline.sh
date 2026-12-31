@@ -32,6 +32,8 @@ cmake --install "$build" --prefix "$build/stage"
 
 # Work on a copy so the incremental build can change an embedded input.
 cmake -E copy_directory examples/consumer "$build/consumer-src"
+cmake -E make_directory "$build/codegen"
+cmake -E copy examples/codegen/{embedded_users.hpp,embedded_users.cpp,users_api.yaml} "$build/codegen/"
 cmake -S "$build/consumer-src" -B "$build/consumer" -DCMAKE_PREFIX_PATH="$build/stage"
 cmake --build "$build/consumer" --verbose
 "$build/consumer/users"
@@ -43,3 +45,5 @@ if [[ $original == "$updated" || $updated != '{"message":"updated"}' ]]; then
     echo "Installed consumer did not pick up the changed embedded file" >&2
     exit 1
 fi
+cmake -E rm "$build/codegen/users_api.yaml"
+"$build/consumer/embedded_users"

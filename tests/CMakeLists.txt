@@ -130,6 +130,7 @@ set(warp_http_unit_test_sources
     unit/codegen/model_test.cpp
     unit/codegen/spec_parser_test.cpp
     unit/codegen/embedded_yaml_test.cpp
+    unit/codegen/api_test.cpp
     unit/codegen/data_class_emitter_test.cpp
     unit/codegen/generator_test.cpp
     unit/codegen/resource_emitter_test.cpp

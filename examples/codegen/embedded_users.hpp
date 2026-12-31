@@ -1,12 +1,15 @@
 #pragma once
 
-#include <warp/codegen/contract.hpp>
+#include <warp/api.hpp>
 
 namespace embedded_users {
 inline constexpr unsigned char yaml[] = {
 #embed "users_api.yaml" suffix(, )
     0};
 
-inline constexpr auto contract = warp::codegen::normalize_embedded_yaml({yaml, sizeof(yaml) - 1});
+using api = warp::api<yaml, sizeof(yaml) - 1>;
+inline constexpr auto contract = api::contract;
 static_assert(contract.operation("create_user").status == 201);
+
+api::response<"create_user"> create_user(api::request<"create_user"> request);
 } // namespace embedded_users

@@ -1,0 +1,27 @@
+name: scores
+endpoints:
+  - name: submit
+    method: POST
+    path: /scores
+    request:
+      body:
+        type: object
+        fields:
+          - name: row-values
+            type: array
+            required: false
+            items:
+              type: array
+              items:
+                type: int64
+                min: 9007199254740993
+          - name: tags
+            type: array
+            items:
+              type: string
+              max_length: 3
+    response:
+      status: 200
+      body:
+        type: double
+        max: 0.12345679

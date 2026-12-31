@@ -9,3 +9,7 @@ target_link_libraries(consumer PRIVATE warp::warp_http)
 
 add_executable(users users.cpp)
 target_link_libraries(users PRIVATE warp::warp_json)
+
+add_executable(embedded_users embedded_main.cpp ../codegen/embedded_users.cpp)
+target_include_directories(embedded_users PRIVATE ../codegen)
+target_link_libraries(embedded_users PRIVATE warp::warp_json)

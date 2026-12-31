@@ -59,6 +59,7 @@ docker compose exec dev cmake -S examples/consumer -B /build/example -DCMAKE_PRE
 docker compose exec dev cmake --build /build/example --verbose
 docker compose exec dev /build/example/consumer
 docker compose exec dev /build/example/users
+docker compose exec dev /build/example/embedded_users
 ```
 
 Use `find_package(warp CONFIG REQUIRED)` and link `warp::warp_http`.
@@ -68,6 +69,9 @@ its compile command uses `-std=c++26`. Consumers that enable extensions
 get `-std=gnu++26`. Neither mode requires setting compiler flags by hand.
 The second executable, `users`, links only to `warp::warp_json` for
 [annotated models](codegen.md#handwritten-models) without the server.
+The `embedded_users` example uses the same target and passes a request
+between two translation units. The baseline removes the staged YAML before
+running it to check that the executable needs no spec at runtime.
 
 ## Edit, build and debug
 

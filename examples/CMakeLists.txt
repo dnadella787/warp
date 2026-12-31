@@ -48,3 +48,7 @@ target_sources(users_resource_example
 target_link_libraries(users_resource_example
     PRIVATE
         warp_http)
+
+add_executable(embedded_users_example consumer/embedded_main.cpp codegen/embedded_users.cpp)
+target_include_directories(embedded_users_example PRIVATE codegen)
+target_link_libraries(embedded_users_example PRIVATE warp_json)

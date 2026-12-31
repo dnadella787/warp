@@ -1,3 +1,4 @@
+#include "codegen/embedded_users.hpp"
 #include "warp/model.hpp"
 #include "codegen/generated_api_types.hpp"
 
@@ -46,6 +47,8 @@ void operator delete(void *ptr, std::size_t) noexcept {
 int main() {
 	const auto reflected = count_validation_allocations<user>();
 	const auto generated = count_validation_allocations<generated_api::users_create_user_request_body>();
-	std::printf("Validation allocations for 1000 users: reflected=%zu generated=%zu\n", reflected, generated);
-	return reflected == 0 && generated == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
+	const auto embedded = count_validation_allocations<decltype(embedded_users::api::request<"create_user">::body)>();
+	std::printf("Validation allocations for 1000 users: reflected=%zu generated=%zu embedded=%zu\n", reflected,
+	            generated, embedded);
+	return reflected == 0 && generated == 0 && embedded == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }

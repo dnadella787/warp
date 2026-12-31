@@ -7,6 +7,53 @@ Warp includes a code generation pipeline that turns a constrained YAML API descr
 - generated route-registration adapters grouped by resource
 - `warp::http::endpoint` aliases for individual registration
 
+## Creating types from embedded YAML
+
+Put the byte array and API alias in a shared header beside the YAML file.
+The compiler creates ordinary aggregates with named members. The
+[caller](../examples/consumer/embedded_main.cpp) and
+[handler](../examples/codegen/embedded_users.cpp) compile separately and
+share the same [declaration](../examples/codegen/embedded_users.hpp).
+
+```cpp
+#include <warp/api.hpp>
+
+inline constexpr unsigned char users_yaml[] = {
+#embed "users_api.yaml"
+};
+using api = warp::api<users_yaml>;
+
+inline api::response<"create_user"> create_user(api::request<"create_user"> request) {
+    return {.body = {.id = 42, .active = !request.body.name.empty()}};
+}
+```
+
+Use one `inline constexpr` array across translation units. Each array and
+extent pair identifies a distinct API, even for identical YAML. If you append
+a sentinel, use `warp::api<users_yaml, sizeof(users_yaml) - 1>`. For repeated
+operation names, qualify the lookup with the resource name, for example
+`api::request<"admin", "health">` and `api::request<"users", "health">`.
+
+Initialize with braces, for example `api::response<"create_user"> result{};`.
+This zeroes numeric fields and sets booleans to false. Default initialization
+with `result;` leaves scalar members uninitialized. Optional members use
+`std::optional` and start disengaged. Arrays own their elements in
+`std::vector`. Parameters appear in declaration order, followed by `body`
+when declared. A response without a body is an empty aggregate.
+
+Use `warp::validate(request)` to check parameters and nested body fields.
+Errors use wire names and array indices, such as `body.rows[1][0].item-id`.
+Constraints on scalar array elements live on the containing member. Validate
+the envelope for primitive or array bodies so those rules are available.
+Parameter members carry `warp::codegen::parameter_location` annotations.
+Method, route, status and body policies are available via `api::contract`.
+
+For JSON, include `<warp/json.hpp>` and link `warp::warp_json`. Convert the
+payload with `boost::json::value_from(result.body)` or
+`boost::json::value_to<decltype(result.body)>(json)`. Conversion checks
+structure independently of validation. Standalone models need only
+`<warp/api.hpp>` and the installed `warp::warp_cxx26` target.
+
 ## Reading an embedded spec
 
 With the [Linux C++26 build](linux.md), include this header beside the YAML
@@ -60,7 +107,7 @@ from the contract. Strings, nested types and lists use compiler-owned static
 storage. The lower-level `parse_embedded_yaml` in
 `<warp/codegen/embedded_yaml.hpp>` returns a temporary owning tree that must be
 consumed within constant evaluation. Neither path parses YAML at startup or
-per request. Continue using the CLI for generated C++ types and handlers.
+per request. Continue using the CLI for HTTP binding and resource registration.
 
 Embedded input is limited to 256 KiB. Both paths allow up to 8,192 nonblank,
 noncomment lines and 64 nested blocks. Compiler evaluation budgets can impose

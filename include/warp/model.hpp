@@ -14,8 +14,11 @@ struct wire_name {
 	const char *value;
 
 	template <std::size_t N>
-	consteval explicit wire_name(const char (&name)[N]) : value(std::define_static_string(name)) {
-		if (std::string_view(name, N - 1).contains('\0')) {
+	consteval explicit wire_name(const char (&name)[N]) : wire_name(std::string_view(name, N - 1)) {
+	}
+
+	consteval explicit wire_name(std::string_view name) : value(std::define_static_string(name)) {
+		if (name.contains('\0')) {
 			throw "Warp wire names cannot contain a null byte";
 		}
 	}
@@ -42,14 +45,17 @@ struct maximum {
 namespace detail {
 
 template <typename T>
-concept reflected_model = std::is_class_v<T> && !std::meta::annotations_of_with_type(^^T, ^^model).empty();
+inline constexpr bool generated_model = false;
+
+template <typename T>
+concept reflected_model =
+    std::is_class_v<T> && (generated_model<T> || !std::meta::annotations_of_with_type(^^T, ^^model).empty());
 
 template <std::meta::info Member>
 consteval auto reflected_field() {
 	using pointer = decltype(&[:Member:]);
 	using storage = typename member_object_pointer_traits<pointer>::value_type;
 	using traits = optional_value_traits<storage>;
-	using value = typename traits::value_type;
 	codegen::json_field_descriptor<!traits::is_optional, pointer> field {nullptr, &[:Member:]};
 	auto set_once = [](auto &slot, auto input) {
 		if (slot) {
@@ -68,21 +74,25 @@ consteval auto reflected_field() {
 			set_once(rules.max_length, std::meta::extract<max_length>(annotation).value);
 		} else if constexpr (std::meta::has_template_arguments(type)) {
 			using rule = [:type:];
-			if constexpr (std::meta::template_of(type) == ^^minimum) {
-				set_once(rules.min, value {std::meta::extract<rule>(annotation).value});
-			} else if constexpr (std::meta::template_of(type) == ^^maximum) {
-				set_once(rules.max, value {std::meta::extract<rule>(annotation).value});
+			constexpr auto kind = std::meta::template_of(type);
+			if constexpr (kind == ^^minimum || kind == ^^maximum) {
+				using scalar = typename decltype(field.validation)::scalar_type;
+				const auto limit = scalar {std::meta::extract<rule>(annotation).value};
+				if constexpr (kind == ^^minimum)
+					set_once(rules.min, limit);
+				else
+					set_once(rules.max, limit);
 			}
 		}
 	}
 	if (!field.wire_name) {
 		field.wire_name = std::define_static_string(std::meta::identifier_of(Member));
 	}
-	if constexpr (std::same_as<value, std::string>) {
+	if constexpr (requires { rules.min_length; }) {
 		if (rules.min_length && rules.max_length && *rules.min_length > *rules.max_length) {
 			throw "Warp min_length exceeds max_length";
 		}
-	} else if constexpr (validated_numeric_type<value>) {
+	} else if constexpr (requires { rules.min; }) {
 		if (rules.min && rules.max && *rules.min > *rules.max) {
 			throw "Warp minimum exceeds maximum";
 		}
@@ -109,7 +119,8 @@ struct json_object_contract<T> {
 	static_assert(std::is_aggregate_v<T>, "Warp models must be aggregates");
 	static_assert(std::meta::bases_of(^^T, std::meta::access_context::unprivileged()).empty(),
 	              "Warp models cannot have base classes");
-	static constexpr auto type_name = std::meta::identifier_of(^^T);
+	static constexpr auto type_name =
+	    std::meta::has_identifier(^^T) ? std::meta::identifier_of(^^T) : std::meta::display_string_of(^^T);
 	static constexpr auto fields = [] consteval {
 		constexpr auto members = std::define_static_array(
 		    std::meta::nonstatic_data_members_of(^^T, std::meta::access_context::unprivileged()));
