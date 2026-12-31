@@ -161,6 +161,7 @@ set(warp_http_integration_test_sources
     integration/generated_api_integration_test.cpp
     integration/typed_endpoint_integration_test.cpp
     integration/reflected_endpoint_integration_test.cpp
+    integration/embedded_resource_integration_test.cpp
     integration/generated_query_routing_integration_test.cpp
     integration/generated_singleton_required_query_integration_test.cpp
     integration/generated_nested_validation_integration_test.cpp
@@ -229,3 +230,8 @@ endif ()
 add_test(NAME EmbeddedYaml.CompileErrors
     COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/compile/embedded_yaml_errors.sh
             ${CMAKE_CXX_COMPILER} ${PROJECT_SOURCE_DIR}/include)
+
+add_test(NAME EmbeddedResource.CompileErrors
+    COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/compile/embedded_resource_errors.sh
+            ${CMAKE_CXX_COMPILER} "-I$<JOIN:$<TARGET_PROPERTY:warp_http,INCLUDE_DIRECTORIES>,;-I>"
+    COMMAND_EXPAND_LISTS)

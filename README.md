@@ -165,11 +165,17 @@ See [model annotations](docs/codegen.md#handwritten-models) for validation witho
 
 ### Code Generation
 
+The [embedded users server](examples/codegen/embedded_server.cpp) uses C++26 reflection
+to register every operation in [users_api.yaml](examples/codegen/users_api.yaml)
+with `builder.register_resource<api>(std::make_shared<users_resource>())`.
+See [embedded resources](docs/codegen.md#register-an-embedded-resource) for
+handler signatures and selecting a resource by name.
+
 Warp generates typed request and response models, endpoint aliases, and resource adapters from YAML.
 For example, register `generated_api::users_create_user_endpoint_spec` individually or use
 `register_resource(routes)` for every endpoint in the users resource.
 
-Two supported workflows:
+The external generator remains available in two workflows:
 
 - ahead of time with the `warp_codegen` CLI
 - during the build with the `warp_generate_stubs(...)` CMake function

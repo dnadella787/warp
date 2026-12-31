@@ -17,8 +17,9 @@ completes an aggregate with an annotated member, enumerates members with
 If configuration fails, check the compiler diagnostic and use the development
 image. Switch compilers in a fresh build directory.
 
-The [YAML generator](codegen.md) and `warp_generate_stubs` remain available.
-Embedding an input file does not yet generate Warp models.
+Use [embedded YAML](codegen.md#register-an-embedded-resource) to create models
+and register service methods at compile time. The YAML generator and
+`warp_generate_stubs` remain available.
 
 ## Build and verify
 
@@ -60,6 +61,7 @@ docker compose exec dev cmake --build /build/example --verbose
 docker compose exec dev /build/example/consumer
 docker compose exec dev /build/example/users
 docker compose exec dev /build/example/embedded_users
+docker compose exec dev /build/example/embedded_server
 ```
 
 Use `find_package(warp CONFIG REQUIRED)` and link `warp::warp_http`.
@@ -71,7 +73,16 @@ The second executable, `users`, links only to `warp::warp_json` for
 [annotated models](codegen.md#handwritten-models) without the server.
 The `embedded_users` example uses the same target and passes a request
 between two translation units. The baseline removes the staged YAML before
-running it to check that the executable needs no spec at runtime.
+running it to check that the executable needs no spec at runtime. It then
+starts the installed `embedded_server` consumer on loopback and checks both
+handlers. To try the running example from another shell, use
+
+```bash
+docker compose exec dev curl -i http://127.0.0.1:8080/health
+docker compose exec dev curl -i -H 'x-trace-id: abc' --json '{"name":"Ada"}' http://127.0.0.1:8080/users/123
+```
+
+Expect an empty 204 and a 201 with `{"id":42,"active":true}`.
 
 ## Edit, build and debug
 

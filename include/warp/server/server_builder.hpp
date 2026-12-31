@@ -25,6 +25,11 @@
 #include "warp/server/server.hpp"
 #include "warp/ssl/ssl_config.hpp"
 
+namespace warp::http::detail {
+template <typename Api, fixed_string... Resource>
+struct embedded_resource;
+}
+
 namespace warp::server {
 
 class server_builder {
@@ -60,6 +65,13 @@ public:
 	template <resource_registrable Resource>
 	server_builder &register_resource(Resource &&resource) {
 		std::forward<Resource>(resource).register_routes(*this);
+		return *this;
+	}
+
+	// Include <warp/http/embedded.hpp> for registration from an embedded contract.
+	template <typename Api, http::fixed_string... Resource, typename Service>
+	server_builder &register_resource(const std::shared_ptr<Service> &service) {
+		http::detail::embedded_resource<Api, Resource...>::register_routes(*this, service);
 		return *this;
 	}
 

@@ -2,15 +2,14 @@
 #include "warp/http/embedded.hpp"
 #include "warp/server/server_builder.hpp"
 
+#include <memory>
+
 int main() {
 	using embedded_users::api;
-	using create = warp::http::embedded_endpoint<api, "create_user">;
-	using health = warp::http::embedded_endpoint<api, "health">;
 	auto server = warp::server::server_builder()
 	                  .address("127.0.0.1")
 	                  .port(8080)
-	                  .route<create>(embedded_users::create_user)
-	                  .route<health>([](health::request_type) { return health::response_type {}; })
+	                  .register_resource<api>(std::make_shared<embedded_users::users_resource>())
 	                  .build();
 	server.run();
 }

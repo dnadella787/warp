@@ -9,6 +9,7 @@
 #include <boost/asio/use_future.hpp>
 
 #include <memory>
+#include <string_view>
 
 #include "warp/server/server_builder.hpp"
 
@@ -19,15 +20,16 @@ using boost::beast::http::status;
 
 struct payload {
 	std::unique_ptr<int> value;
+	std::string_view body;
 };
 
 struct input {
 	using request_type = payload;
 	static inline int parses = 0;
 
-	static http::parse_result<payload> parse(const warp::request &) {
+	static http::parse_result<payload> parse(const warp::request &req) {
 		++parses;
-		return http::parse_result<payload>::success({std::make_unique<int>(42)});
+		return http::parse_result<payload>::success({std::make_unique<int>(42), req.body()});
 	}
 };
 
@@ -201,11 +203,13 @@ TEST(EndpointTest, KeepsMoveOnlyRequestAliveAcrossSuspension) {
 	auto handler = endpoint::bind([](const payload &req) -> warp::awaitable<http::handler_result<result>> {
 		co_await boost::asio::post(boost::asio::use_awaitable);
 		EXPECT_EQ(*req.value, 42);
+		EXPECT_EQ(req.body, "borrowed from the raw request across suspension");
 		co_return result {};
 	});
 	boost::asio::io_context context;
-	auto response = boost::asio::co_spawn(context, handler(warp::request(warp::method::post, "/items", 11)),
-	                                      boost::asio::use_future);
+	warp::request request(warp::method::post, "/items", 11);
+	request.body() = "borrowed from the raw request across suspension";
+	auto response = boost::asio::co_spawn(context, handler(std::move(request)), boost::asio::use_future);
 	context.run();
 	EXPECT_EQ(response.get().result(), status::no_content);
 	EXPECT_EQ(input::parses, 1);

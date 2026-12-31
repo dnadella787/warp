@@ -107,7 +107,7 @@ from the contract. Strings, nested types and lists use compiler-owned static
 storage. The lower-level `parse_embedded_yaml` in
 `<warp/codegen/embedded_yaml.hpp>` returns a temporary owning tree that must be
 consumed within constant evaluation. Neither path parses YAML at startup or
-per request. Use the CLI for bulk resource registration.
+per request. For bulk registration, [register an embedded resource](#register-an-embedded-resource).
 
 Embedded input is limited to 256 KiB. Both paths allow up to 8,192 nonblank,
 noncomment lines and 64 nested blocks. Compiler evaluation budgets can impose
@@ -327,9 +327,8 @@ using items_create_endpoint_spec = http::endpoint<
 
 ### Bind an embedded operation
 
-Include `<warp/http/embedded.hpp>` and link `warp::warp_http`. The
-[embedded server](../examples/codegen/embedded_server.cpp) registers individual
-handlers without generating headers. With the shared `api` alias above, write
+Include `<warp/http/embedded.hpp>` and `<warp/server/server_builder.hpp>` and
+link `warp::warp_http`. To register the free function above, write
 
 ```cpp
 using create = warp::http::embedded_endpoint<api, "create_user">;
@@ -342,6 +341,62 @@ The endpoint uses the YAML method, path, query constraints, response status and
 body policy. It applies the same automatic input checks as the handwritten
 contract. Response serialization runs independently of validation. Call
 `warp::validate(result)` explicitly if you need to check a response.
+
+### Register an embedded resource
+
+The [users server](../examples/codegen/embedded_server.cpp) registers both
+operations from [users_api.yaml](../examples/codegen/users_api.yaml) in one call.
+Use the same includes and link target as for an individual operation.
+
+```cpp
+struct users_resource {
+    api::response<"create_user"> create_user(api::request<"create_user"> request) {
+        return {.body = {.id = 42, .active = !request.body.name.empty()}};
+    }
+    api::response<"health"> health(api::request<"health">) { return {}; }
+};
+
+warp::server::server_builder builder;
+builder.register_resource<api>(std::make_shared<users_resource>());
+```
+
+For a document with multiple resources, supply the original YAML resource
+name on each call. Only that resource's methods are required. For example,
+the [health fixture](../tests/fixtures/codegen/overloaded_handler_api.yaml)
+can use separate services or one service with two overloads.
+
+```cpp
+struct health_service {
+    api::response<"users", "health"> health(api::request<"users", "health">) { return {}; }
+    api::response<"admin", "health"> health(const api::request<"admin", "health">&) const & noexcept {
+        return {};
+    }
+};
+auto service = std::make_shared<health_service>();
+builder.register_resource<api, "users">(service).register_resource<api, "admin">(service);
+```
+
+Warp inspects public nonstatic member functions declared directly on the
+service. Use the normalized handler name, such as `find_by_tag` for
+`find-by-tag`. Exactly one overload must match the following rules.
+
+- For the operation's request type `R`, accept one argument of type `R`,
+  `const R&`, `R&&` or `const R&&`. Implicit conversions do not count.
+- For its response type `T`, return `T`, `warp::http::handler_result<T>`
+  or a `warp::awaitable` of either. Wrap raw errors in the mixed result.
+- Members can be `const`, lvalue-qualified (`&`) and `noexcept`. A const
+  service needs const members. Deleted, volatile, rvalue-qualified, variadic,
+  explicit-object and template handlers are unsupported.
+
+Missing, incompatible and ambiguous matches fail compilation with the YAML
+location and expected signature. Use an individual `route<Endpoint>` with an
+explicit member pointer to select between otherwise matching overloads.
+Bulk registration uses the same typed routes in document order. Combine
+different APIs and handwritten routes on one builder. Duplicate method, path
+and query shapes across registrations fail in `builder.build()`.
+Each route retains the shared service, and a null
+owner throws `std::invalid_argument` during registration. The usual
+[dispatch and lifetime rules](threading-model.md#typed-dispatch-and-ownership) apply.
 
 ### Generate the same contracts
 
@@ -518,7 +573,7 @@ registering the same route twice.
 ## Adding new endpoints or resources
 
 1. Add a new resource or endpoint entry to the YAML file.
-2. Regenerate headers with either `warp_codegen` or `warp_generate_stubs(...)`.
+2. Rebuild the embedded API or regenerate headers with `warp_codegen` or `warp_generate_stubs(...)`.
 3. Implement the generated request/response handler signatures on your service class.
 4. Register individual endpoints or the complete resource with `server_builder`.
 

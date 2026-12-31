@@ -6,9 +6,13 @@ Complete **R01–R10** before resuming the [implementation roadmap](roadmap.md).
 
 The target is a Linux container workflow in which an application embeds an existing Warp YAML spec, writes typed handlers and registers its resource. The compiler creates the models. Applications need no separate generator invocation or YAML file at runtime.
 
-This example shows the proposed interface for [users_api.yaml](../examples/codegen/users_api.yaml). The [current codegen guide](codegen.md) describes the existing build until migration.
+This example shows the [embedded server](../examples/codegen/embedded_server.cpp) interface for [users_api.yaml](../examples/codegen/users_api.yaml). The [codegen guide](codegen.md#register-an-embedded-resource) covers multi-resource documents and the existing generator.
 
 ```cpp
+#include <warp/http/embedded.hpp>
+#include <warp/server/server_builder.hpp>
+#include <memory>
+
 inline constexpr unsigned char users_yaml[] = {
 #embed "users_api.yaml"
 };
