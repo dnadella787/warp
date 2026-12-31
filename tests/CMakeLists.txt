@@ -139,6 +139,12 @@ add_warp_codegen_gtest_suite(warp_http_unit_tests
 )
 target_link_libraries(warp_http_unit_tests PRIVATE OpenSSL::SSL OpenSSL::Crypto)
 
+# Keep the allocation counter local to this process.
+add_executable(warp_validation_allocations validation_allocations.cpp)
+target_include_directories(warp_validation_allocations PRIVATE "${PROJECT_SOURCE_DIR}/examples")
+target_link_libraries(warp_validation_allocations PRIVATE warp_json)
+add_test(NAME ValidationAllocations COMMAND warp_validation_allocations)
+
 add_warp_runtime_gtest_suite(warp_http_smoke_tests
     smoke/body_and_response_builder_smoke_test.cpp
     smoke/server_builder_smoke_test.cpp

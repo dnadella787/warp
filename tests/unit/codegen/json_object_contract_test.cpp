@@ -1,10 +1,11 @@
-#include "warp/codegen/json_object_contract.hpp"
+#include "warp/json.hpp"
 
 #include <gtest/gtest.h>
 
 #include <boost/json/parse.hpp>
 #include <boost/json/serialize.hpp>
 
+#include <cmath>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -13,85 +14,124 @@
 
 namespace json_contract_test_model {
 
-struct address {
+struct[[= warp::model {}]] address {
 	std::string city {};
 };
 
-struct profile {
+struct[[= warp::model {}]] profile {
 	std::string display_name {};
 };
 
-struct user {
+struct[[= warp::model {}]] user {
 	std::string name {};
 	std::optional<std::string> nickname {};
-	profile profile_data {};
+	[[= warp::wire_name {"profile"}]] profile profile_data {};
 	std::vector<address> addresses {};
 };
 
-struct validated_request {
-	std::string name {};
-	std::optional<std::string> nickname {};
-	std::int64_t age {};
+struct[[= warp::model {}]] validated_request {
+	[[ = warp::min_length {3}, = warp::max_length {8} ]] std::string name {};
+	[[= warp::max_length {5}]] std::optional<std::string> nickname {};
+	[[ = warp::minimum {18}, = warp::maximum {65} ]] std::int64_t age {};
 };
-
-template <typename T>
-    requires warp::codegen::json_contract_type<T>
-inline T tag_invoke(boost::json::value_to_tag<T>, const boost::json::value &value) {
-	return warp::codegen::parse_json_object<T>(value);
-}
-
-template <typename T>
-    requires warp::codegen::json_contract_type<T>
-inline void tag_invoke(boost::json::value_from_tag, boost::json::value &value, T &&input) {
-	warp::codegen::serialize_json_object(value, std::forward<T>(input));
-}
 
 } // namespace json_contract_test_model
-
-namespace warp::codegen {
-
-template <>
-struct json_object_contract<json_contract_test_model::address> {
-	static constexpr std::string_view type_name = "address";
-	static constexpr auto fields =
-	    std::make_tuple(make_required_json_field("city", &json_contract_test_model::address::city));
-};
-
-template <>
-struct json_object_contract<json_contract_test_model::profile> {
-	static constexpr std::string_view type_name = "profile";
-	static constexpr auto fields =
-	    std::make_tuple(make_required_json_field("display_name", &json_contract_test_model::profile::display_name));
-};
-
-template <>
-struct json_object_contract<json_contract_test_model::user> {
-	static constexpr std::string_view type_name = "user";
-	static constexpr auto fields =
-	    std::make_tuple(make_required_json_field("name", &json_contract_test_model::user::name),
-	                    make_optional_json_field("nickname", &json_contract_test_model::user::nickname),
-	                    make_required_json_field("profile", &json_contract_test_model::user::profile_data),
-	                    make_required_json_field("addresses", &json_contract_test_model::user::addresses));
-};
-
-template <>
-struct json_object_contract<json_contract_test_model::validated_request> {
-	static constexpr std::string_view type_name = "validated_request";
-	static constexpr auto fields = std::make_tuple(
-	    make_required_json_field("name", &json_contract_test_model::validated_request::name,
-	                             json_field_validation<std::string> {.min_length = 3U, .max_length = 8U}),
-	    make_optional_json_field("nickname", &json_contract_test_model::validated_request::nickname,
-	                             json_field_validation<std::string> {.max_length = 5U}),
-	    make_required_json_field("age", &json_contract_test_model::validated_request::age,
-	                             json_field_validation<std::int64_t> {.min = 18, .max = 65}));
-};
-
-} // namespace warp::codegen
 
 namespace {
 
 using json_contract_test_model::user;
 using json_contract_test_model::validated_request;
+
+struct unrelated {
+	int id;
+};
+
+struct[[= warp::model {}]] custom {
+	[[= warp::minimum {1}]] int id;
+};
+
+custom tag_invoke(boost::json::value_to_tag<custom>, const boost::json::value &input) {
+	return {boost::json::value_to<int>(input)};
+}
+
+void tag_invoke(boost::json::value_from_tag, boost::json::value &out, const custom &input) {
+	out = input.id;
+}
+
+static_assert(!warp::codegen::json_contract_type<unrelated>);
+static_assert(!boost::json::has_value_from<unrelated>::value);
+static_assert(!boost::json::has_value_to<unrelated>::value);
+
+TEST(JsonObjectContractTest, ExplicitConversionsWinAndValidationRemainsAvailable) {
+	auto value = boost::json::value_to<custom>(boost::json::value(0));
+	EXPECT_EQ(boost::json::value_from(value), 0);
+	EXPECT_EQ(boost::json::value_from(custom {42}), 42);
+	ASSERT_TRUE(warp::validate(value));
+}
+
+struct[[= warp::model {}]] nonthrowing {
+	int id;
+};
+
+boost::system::result<nonthrowing> tag_invoke(boost::json::try_value_to_tag<nonthrowing>, const boost::json::value &v) {
+	return nonthrowing {v.is_null() ? 0 : 1};
+}
+
+TEST(JsonObjectContractTest, PreservesExplicitNonthrowingConversionForBothEntryPoints) {
+	const boost::json::value input = nullptr;
+	EXPECT_EQ(boost::json::value_to<nonthrowing>(input).id, 0);
+	EXPECT_EQ(boost::json::try_value_to<nonthrowing>(input).value().id, 0);
+}
+
+struct[[= warp::model {}]] named_profile {
+	[[ = warp::wire_name {"display-name"}, = warp::min_length {3} ]] std::string display_name;
+};
+
+struct[[= warp::model {}]] item {
+	std::optional<named_profile> profile;
+};
+
+struct[[= warp::model {}]] batch {
+	std::optional<std::vector<item>> items;
+	[[ = warp::minimum {0.1}, = warp::maximum {0.3} ]] double score;
+};
+
+TEST(ValidationTest, ReportsFirstRenamedFieldInOptionalArrayBeforeLaterScalar) {
+	const auto json = boost::json::parse(
+	    R"({"items":[{},{"profile":{"display-name":"Ada"}},{"profile":{"display-name":"Al"}}],"score":0.4})");
+	auto value = boost::json::value_to<batch>(json);
+	EXPECT_EQ(boost::json::value_from(value), json);
+	const auto error = warp::validate(value);
+	ASSERT_TRUE(error);
+	EXPECT_EQ(error->field_path, "items[2].profile.display-name");
+	const auto nested = warp::validate(std::vector<std::vector<batch>> {{}, {value}});
+	ASSERT_TRUE(nested);
+	EXPECT_EQ(nested->field_path, "[1][0].items[2].profile.display-name");
+	value.items.reset();
+	const auto next = warp::validate(value);
+	ASSERT_TRUE(next);
+	EXPECT_EQ(next->field_path, "score");
+}
+
+TEST(ValidationTest, PreservesExactDoubleBounds) {
+	for (double score : {0.1, 0.3}) {
+		EXPECT_FALSE(warp::validate(batch {.score = score}));
+	}
+	for (double score : {std::nextafter(0.1, 0.0), std::nextafter(0.3, 1.0)}) {
+		const auto value = boost::json::value_to<batch>(boost::json::value {{"score", score}});
+		EXPECT_EQ(value.score, score);
+		EXPECT_TRUE(warp::validate(value));
+	}
+}
+
+TEST(JsonObjectContractTest, RejectsWrongOptionalAndNestedTypesAndMissingRenamedFields) {
+	for (auto input : {R"({"items":{},"score":0.2})", R"({"items":[{"profile":3}],"score":0.2})",
+	                   R"({"items":[{"profile":{"display_name":"Ada"}}],"score":0.2})",
+	                   R"({"items":[{"profile":{"display-name":false}}],"score":0.2})"}) {
+		const auto json = boost::json::parse(input);
+		EXPECT_THROW((void)boost::json::value_to<batch>(json), std::invalid_argument);
+	}
+}
 
 TEST(JsonObjectContractTest, ParsesAndSerializesNestedPublicMemberObjects) {
 	const auto parsed = boost::json::parse(

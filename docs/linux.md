@@ -58,6 +58,7 @@ from the checkout against the staged package.
 docker compose exec dev cmake -S examples/consumer -B /build/example -DCMAKE_PREFIX_PATH=/build/no-db/stage
 docker compose exec dev cmake --build /build/example --verbose
 docker compose exec dev /build/example/consumer
+docker compose exec dev /build/example/users
 ```
 
 Use `find_package(warp CONFIG REQUIRED)` and link `warp::warp_http`.
@@ -65,6 +66,8 @@ The HTTP, codegen core and PostgreSQL targets propagate C++26 and
 `-freflection` to C++ sources. The example disables GNU extensions so
 its compile command uses `-std=c++26`. Consumers that enable extensions
 get `-std=gnu++26`. Neither mode requires setting compiler flags by hand.
+The second executable, `users`, links only to `warp::warp_json` for
+[annotated models](codegen.md#handwritten-models) without the server.
 
 ## Edit, build and debug
 

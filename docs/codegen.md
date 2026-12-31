@@ -300,6 +300,46 @@ Both registration forms retain the service for the lifetime of the routes.
 
 ## Validate models independently
 
+### Handwritten models
+
+Include `<warp/model.hpp>` for standalone validation. Include `<warp/json.hpp>`
+to also enable Boost.JSON conversion. The [users example](../examples/consumer/users.cpp)
+links to `warp::warp_json` and needs no server. Run it inside the development
+container with `/build/no-db/examples/reflected_users_example` after the
+[Linux build](linux.md#build-and-verify).
+
+```cpp
+struct [[= warp::model{}]] profile {
+    [[= warp::wire_name{"display-name"}, = warp::min_length{3}]] std::string display_name;
+};
+
+struct [[= warp::model{}]] user {
+    [[= warp::minimum{1}]] int id;
+    std::optional<profile> details;
+};
+```
+
+Mark each participating aggregate with `[[= warp::model{}]]`. Warp discovers
+its direct nonstatic data members in declaration order. Use ordinary writable
+members and no base classes. The C++ identifier is the default JSON key.
+`wire_name` changes both the key and validation path. The compiler rejects
+duplicate keys, repeated rules and inverted bounds.
+
+- `min_length` and `max_length` compare the byte count of a `std::string`.
+- `minimum` and `maximum` are inclusive numeric limits. Use the field's
+  numeric type for the limit to avoid narrowing.
+- `std::optional<T>` permits an omitted key. An absent value is skipped
+  during validation and serialization. A present key must parse as `T`.
+- Nested models and vectors use the same rules, including top-level vectors.
+
+Warp builds the same field descriptors as the YAML generator at compile time.
+Explicit Boost.JSON conversions on the model take precedence. Serialization
+reads the model by const reference and never applies validation. Parsing checks
+structure and types. Call `warp::validate` separately for constraint checks.
+It skips unconstrained subtrees and constructs the first error path only on failure.
+
+### Generated models
+
 Include the generated types and `<warp/validation.hpp>` to check a model without starting a server.
 Boost.JSON conversion checks the object structure, required fields and types. It accepts a short
 name so the application can decide when to evaluate its constraints.

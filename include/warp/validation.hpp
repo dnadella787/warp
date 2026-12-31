@@ -13,6 +13,13 @@
 #include <utility>
 #include <vector>
 
+namespace warp::detail {
+
+template <typename T>
+concept validated_numeric_type = (std::integral<T> || std::floating_point<T>) && !std::same_as<T, bool>;
+
+} // namespace warp::detail
+
 namespace warp::codegen {
 
 template <typename T>
@@ -35,8 +42,7 @@ struct json_field_validation<std::string> {
 	}
 };
 
-template <typename T>
-    requires(std::same_as<T, std::int64_t> || std::same_as<T, double>)
+template <warp::detail::validated_numeric_type T>
 struct json_field_validation<T> {
 	std::optional<T> min {};
 	std::optional<T> max {};
@@ -101,9 +107,6 @@ struct validation_error {
 };
 
 namespace detail {
-
-template <typename T>
-concept validated_numeric_type = (std::integral<T> || std::floating_point<T>) && !std::same_as<T, bool>;
 
 template <validated_numeric_type Value, validated_numeric_type Limit>
 std::optional<std::string> check_min(Value value, Limit limit, std::string_view prefix = {}) {

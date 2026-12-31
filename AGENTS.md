@@ -1,6 +1,26 @@
 # Warp Agent Guide
 
-This file is local-only on purpose. It is meant to help future agents onboard quickly without encoding machine-specific paths or secrets.
+## Start here
+
+Run commands from the checkout root. Edit on the host and build in the Linux
+`dev` service. Docker Compose v2 supplies the pinned GCC/libstdc++ 16.2 image,
+CMake 3.31 and Ninja. Warp requires C++26 reflection. Host AppleClang cannot
+build it. CMake targets propagate the flags and check support at configure time.
+
+```bash
+git status --short --branch
+docker compose up -d --build dev
+docker compose exec -T dev cmake -S . -B /build/no-db -Dwarp_BUILD_DB=OFF
+docker compose exec -T dev cmake --build /build/no-db
+docker compose exec -T dev ctest --test-dir /build/no-db --output-on-failure
+```
+
+The mount at `/warp` is read-only. Use `/build/no-db` or `/build/db` inside
+the container for generated files, binaries and `compile_commands.json`.
+Docker volumes retain both builds and `/ccache` across restarts. Use
+`docker compose down` to stop the service and keep the caches.
+See the [Linux guide](docs/linux.md) for debugging, dependency versions and
+installed consumers. See [Validation](#validation) for targeted and CI commands.
 
 ## Ordered implementation roadmap
 
@@ -47,7 +67,7 @@ Agents should optimize for both. That means:
 
 ## C++ Bar
 
-Target C++20 through the Linux baseline in R01. R02 upgrades Warp and its consumers to C++26. Prefer modern C++ that reduces ownership ambiguity and runtime cost:
+Target C++26. Prefer modern C++ that reduces ownership ambiguity and runtime cost.
 
 - prefer `std::string_view`, `std::span`, and references for read-only hot-path inputs
 - avoid hidden allocations in request-routing, parsing, and serialization paths
@@ -87,11 +107,17 @@ Read codegen in this order:
 1. `docs/codegen.md`
 2. `src/codegen/codegen_cli.cpp`
 3. `include/warp/codegen/generator.hpp` and `src/codegen/generator.cpp`
-4. `include/warp/codegen/spec_parser.hpp` and `src/codegen/spec_parser.cpp`
-5. `include/warp/codegen/model.hpp` and `src/codegen/model.cpp`
+4. `src/codegen/spec_parser.hpp` and `src/codegen/spec_parser.cpp`
+5. `src/codegen/model.hpp` and `src/codegen/model.cpp`
 6. `src/codegen/data_class_emitter.cpp`
 7. `src/codegen/resource_stub_emitter.cpp`
 8. `include/warp/codegen/http_adapter.hpp`
+
+For handwritten models, start with [the users example](examples/consumer/users.cpp).
+`include/warp/model.hpp` discovers annotated fields, `include/warp/validation.hpp`
+checks constraints, and `include/warp/json.hpp` enables Boost.JSON conversion.
+Generated and handwritten models share the field descriptors. Keep structural
+conversion separate from validation.
 
 For behavior changes, pair the code with:
 
@@ -107,31 +133,23 @@ Treat generated headers in `examples/codegen/` as outputs/examples, not as the c
 
 ## Validation
 
-Prefer targeted validation over full rebuilds.
-
-Useful commands:
+Prefer targeted validation. After configuring the build above, use these
+commands for codegen and model changes.
 
 ```bash
-cmake --build build -j4
-ctest --test-dir build --output-on-failure
-./build/tests/warp_http_unit_tests
-./build/tests/warp_http_smoke_tests
-./build/tests/warp_http_integration_tests
-./build/tests/warp_http_db_integration_tests
+docker compose exec -T dev cmake --build /build/no-db --target warp_http_unit_tests warp_http_integration_tests warp_validation_allocations
+docker compose exec -T dev ctest --test-dir /build/no-db --output-on-failure -R 'SpecParser|Model|Emitter|Generator|JsonObjectContract|Validation|Generated|TypedEndpoint'
 ```
 
-For codegen work, start with:
+For the [CI workflow](.github/workflows/linux.yml), the baseline script builds
+all targets, rejects skipped tests, runs examples and checks a staged install.
+The first command works without PostgreSQL. Start the fixture on the host
+before running the DB variant. Compose passes its settings to `dev`.
 
 ```bash
-./build/tests/warp_http_unit_tests --gtest_filter='*SpecParser*:*Model*:*Emitter*:*Generator*'
-./build/tests/warp_http_integration_tests --gtest_filter='*Generated*'
-```
-
-For DB-backed local work:
-
-```bash
+docker compose exec -T dev bash scripts/linux_baseline.sh OFF
 ./scripts/init_local_postgres.sh up
-eval "$(./scripts/init_local_postgres.sh env)"
+docker compose exec -T dev bash scripts/linux_baseline.sh ON
 ```
 
 ## Before Committing
@@ -139,7 +157,7 @@ eval "$(./scripts/init_local_postgres.sh env)"
 Review the staged diff before every commit. For C++ changes, run both checks below.
 
 1. Run `clang-format --dry-run --Werror` on changed C++ sources and headers using the repository’s `.clang-format`. Format affected code and recheck it.
-2. Run `clang-tidy -p build` on affected translation units using `build/compile_commands.json`. For header changes, include a translation unit that exercises the changed code.
+2. Run `clang-tidy` on affected translation units with the matching compilation database, e.g. `-p /build/no-db` inside Linux. For header changes, include a translation unit that exercises the changed code. The image does not bundle clang-tidy and some Clang versions lack `<meta>`. Report any coverage gap and verify reflection with the pinned GCC build.
 3. Fix diagnostics introduced by the change, rerun affected checks and review the staged diff again. Report any check that could not run and why.
 
 ## Editing Rules

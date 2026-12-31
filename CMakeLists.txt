@@ -112,6 +112,10 @@ add_library(warp_cxx26 INTERFACE)
 target_compile_features(warp_cxx26 INTERFACE cxx_std_26)
 target_compile_options(warp_cxx26 INTERFACE $<$<COMPILE_LANGUAGE:CXX>:-freflection>)
 
+add_library(warp_json INTERFACE)
+target_include_directories(warp_json INTERFACE $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
+target_link_libraries(warp_json INTERFACE warp_cxx26 Boost::json)
+
 set(warp_codegen_sources
     src/codegen/data_class_emitter.cpp
     src/codegen/generator.cpp
@@ -238,6 +242,7 @@ target_link_libraries(
 
 set(warp_install_targets
     warp_cxx26
+    warp_json
     warp_codegen_core
     warp_http
     warp_codegen_cli)
@@ -254,6 +259,8 @@ install(TARGETS ${warp_install_targets}
 
 set(warp_public_headers
     include/warp/warp.hpp
+    include/warp/model.hpp
+    include/warp/json.hpp
     include/warp/validation.hpp
     include/warp/detail/type_traits.hpp
     include/warp/codegen/generator.hpp

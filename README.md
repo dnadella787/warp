@@ -143,6 +143,26 @@ Compare the [handwritten items API](examples/typed_items.hpp) with its
 [YAML equivalent](examples/codegen/items_api.yaml). The [endpoint guide](docs/codegen.md#one-service-two-contract-definitions)
 shows how to use the same service with either definition.
 
+### Handwritten JSON models
+
+Define a model once and validate it independently of JSON conversion or HTTP.
+
+```cpp
+#include <warp/json.hpp>
+#include <boost/json/parse.hpp>
+
+struct [[= warp::model{}]] user {
+    [[= warp::wire_name{"display-name"}, = warp::min_length{3}]] std::string name;
+    [[= warp::minimum{18}]] std::optional<int> age;
+};
+
+auto input = boost::json::value_to<user>(boost::json::parse(R"({"display-name":"Al"})"));
+auto error = warp::validate(input);  // "display-name", "length must be >= 3"
+```
+
+Link `warp::warp_json` for the [standalone users example](examples/consumer/users.cpp).
+See [model annotations](docs/codegen.md#handwritten-models) for validation without Boost.JSON.
+
 ### Code Generation
 
 Warp generates typed request and response models, endpoint aliases, and resource adapters from YAML.

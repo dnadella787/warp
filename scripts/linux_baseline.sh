@@ -34,6 +34,7 @@ cmake --install "$build" --prefix "$build/stage"
 cmake -E copy_directory examples/consumer "$build/consumer-src"
 cmake -S "$build/consumer-src" -B "$build/consumer" -DCMAKE_PREFIX_PATH="$build/stage"
 cmake --build "$build/consumer" --verbose
+"$build/consumer/users"
 original=$("$build/consumer/consumer")
 printf 'updated' > "$build/consumer-src/message.txt"
 cmake --build "$build/consumer"
