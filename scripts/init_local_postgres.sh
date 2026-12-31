@@ -33,7 +33,8 @@ docker_compose() {
 wait_for_postgres() {
 	echo "Waiting for PostgreSQL to accept connections..."
 	for _ in $(seq 1 60); do
-		if docker exec "${container_name}" pg_isready -U "${db_user}" -d postgres >/dev/null 2>&1; then
+		# The image's temporary initialization server only accepts Unix socket connections.
+		if docker exec "${container_name}" pg_isready -h 127.0.0.1 -U "${db_user}" -d postgres >/dev/null 2>&1; then
 			return 0
 		fi
 		sleep 1
