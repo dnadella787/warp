@@ -1,7 +1,7 @@
-include_guard(GLOBAL)
-
+set(warp_cxx26_error "")
 if (CMAKE_VERSION VERSION_LESS 3.31 OR NOT "cxx_std_26" IN_LIST CMAKE_CXX_COMPILE_FEATURES)
-    message(FATAL_ERROR "Warp requires CMake 3.31+ and a C++26 compiler. Use the GCC 16.2 development image.")
+    set(warp_cxx26_error "Warp requires CMake 3.31+ and a C++26 compiler. Use the GCC 16.2 development image.")
+    return()
 endif()
 
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
@@ -13,7 +13,7 @@ try_compile(warp_has_cxx26
     NO_CACHE
     OUTPUT_VARIABLE warp_probe_log)
 if (NOT warp_has_cxx26)
-    message(FATAL_ERROR
+    string(CONCAT warp_cxx26_error
         "Warp requires C++26 with -freflection, #embed, <meta>, member enumeration, splicing, "
         "annotations, template for and define_aggregate with annotated members. "
         "Use GCC and libstdc++ 16.2 from the development image.\n${warp_probe_log}")

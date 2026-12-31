@@ -6,6 +6,9 @@ project(warp
     LANGUAGES CXX)
 
 include(cmake/WarpCxx26.cmake)
+if (warp_cxx26_error)
+    message(FATAL_ERROR "${warp_cxx26_error}")
+endif()
 
 include(CMakeDependentOption)
 include(CMakePackageConfigHelpers)

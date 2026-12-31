@@ -26,6 +26,8 @@ if ! status=$(curl -s --max-time 5 --retry 5 --retry-connrefused --retry-delay 1
     exit 1
 fi
 
+# An incremental run must not import headers or fixtures removed since the last install.
+cmake -E rm -rf "$build/stage" "$build/consumer-src"
 cmake --install "$build" --prefix "$build/stage"
 
 # Work on a copy so the incremental build can change an embedded input.

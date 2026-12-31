@@ -1,6 +1,12 @@
 @PACKAGE_INIT@
 
 include("${CMAKE_CURRENT_LIST_DIR}/WarpCxx26.cmake")
+if (warp_cxx26_error)
+    set(warp_FOUND FALSE)
+    set(warp_NOT_FOUND_MESSAGE "${warp_cxx26_error}")
+    return()
+endif()
+
 include(CMakeFindDependencyMacro)
 
 find_dependency(Boost 1.90 REQUIRED COMPONENTS json)
