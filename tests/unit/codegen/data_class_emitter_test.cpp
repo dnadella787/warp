@@ -1,5 +1,5 @@
 #include "codegen/data_class_emitter.hpp"
-#include "codegen/model.hpp"
+#include "warp/codegen/detail/model_builder.hpp"
 #include "codegen/spec_parser.hpp"
 
 #include <gtest/gtest.h>

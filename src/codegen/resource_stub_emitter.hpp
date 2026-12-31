@@ -2,7 +2,7 @@
 
 #include <string>
 
-#include "codegen/model.hpp"
+#include "warp/codegen/detail/model.hpp"
 
 namespace warp::codegen {
 

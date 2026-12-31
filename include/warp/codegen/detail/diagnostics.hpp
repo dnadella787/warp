@@ -25,12 +25,13 @@ struct diagnostic {
 	source_span span {};
 };
 
+constexpr std::string decimal(std::size_t value) {
+	char buffer[std::numeric_limits<std::size_t>::digits10 + 1];
+	auto result = std::to_chars(buffer, buffer + sizeof(buffer), value);
+	return std::string(buffer, result.ptr);
+}
+
 constexpr std::string format_diagnostic(const diagnostic &item) {
-	auto decimal = [](std::size_t value) {
-		char buffer[std::numeric_limits<std::size_t>::digits10 + 1];
-		auto result = std::to_chars(buffer, buffer + sizeof(buffer), value);
-		return std::string(buffer, result.ptr);
-	};
 	std::string formatted = "line " + decimal(item.span.line) + ", column " + decimal(item.span.column) + ": ";
 	if (!item.code.empty()) {
 		formatted += "[" + item.code + "] ";

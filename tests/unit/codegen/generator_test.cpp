@@ -1,5 +1,5 @@
 #include "warp/codegen/generator.hpp"
-#include "codegen/model.hpp"
+#include "warp/codegen/detail/model_builder.hpp"
 #include "codegen/spec_parser.hpp"
 #include "codegen/stub_generator.hpp"
 

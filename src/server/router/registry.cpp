@@ -255,7 +255,7 @@ const registry::route_entry *registry::match_route(const node &root, const http:
  */
 const registry::route_entry *registry::match_leaf_routes(const node &current, const http::request &req) {
 	const route_entry *best = nullptr;
-	http::routing_detail::query_constraint_match_score best_score {};
+	http::detail::query_constraint_match_score best_score {};
 	// iterate through all the routes at this node and try to match the query constraints to the
 	// request path. The one with the most matches 'wins'
 	for (const auto &route : current.routes) {
@@ -278,9 +278,9 @@ const registry::route_entry *registry::match_leaf_routes(const node &current, co
 
 // assign a matching score for the specific route based on the client request and query params
 // the route has; no response indicates no match at all for this route
-std::optional<http::routing_detail::query_constraint_match_score>
-registry::match_query_constraints(const route_entry &route, const http::request &req) {
-	http::routing_detail::query_constraint_match_score score;
+std::optional<http::detail::query_constraint_match_score> registry::match_query_constraints(const route_entry &route,
+                                                                                            const http::request &req) {
+	http::detail::query_constraint_match_score score;
 	// iterate through each query constraint and try to match it
 	for (const auto &constraint : route.query_constraints) {
 		// get the actual query param
@@ -318,10 +318,9 @@ registry::match_query_constraints(const route_entry &route, const http::request 
 	return score;
 }
 
-bool registry::is_better_match(const route_entry &candidate,
-                               http::routing_detail::query_constraint_match_score candidate_score,
+bool registry::is_better_match(const route_entry &candidate, http::detail::query_constraint_match_score candidate_score,
                                const route_entry &current_best,
-                               http::routing_detail::query_constraint_match_score current_best_score) {
+                               http::detail::query_constraint_match_score current_best_score) {
 	// if the matched constraints are not the same, return the one with the higher one
 	if (candidate_score.matched_constraints != current_best_score.matched_constraints)
 		return candidate_score.matched_constraints > current_best_score.matched_constraints;

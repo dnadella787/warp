@@ -1,6 +1,6 @@
 #include "data_class_emitter.hpp"
 
-#include "codegen/model.hpp"
+#include "warp/codegen/detail/model.hpp"
 #include "codegen/cpp_literals.hpp"
 
 #include <stdexcept>
@@ -49,7 +49,8 @@ void emit_field(std::string &output, const schema_type &type, const std::string 
 	append_line(output, "\t" + spelling + " " + name + " {};");
 }
 
-std::string validation_argument(const schema_type &type, const validation_rules &rules) {
+std::string validation_argument(const schema_type &type) {
+	const auto &rules = type.validation;
 	if (rules.empty()) {
 		return {};
 	}
@@ -80,9 +81,8 @@ void emit_json_contract_specialization(std::string &output, std::string_view cpp
 		const auto &field = schema.fields[i];
 		const auto helper_name = field.required ? "make_required_json_field" : "make_optional_json_field";
 		append_line(output, "\t\t" + std::string(helper_name) + "(" + cpp_string_literal(field.json_name) + ",");
-		append_line(output, "\t\t\t&" + qualified_name + "::" + field.member_name +
-		                        validation_argument(field.type, field.validation) + ")" +
-		                        (i + 1U == schema.fields.size() ? "" : ","));
+		append_line(output, "\t\t\t&" + qualified_name + "::" + field.member_name + validation_argument(field.type) +
+		                        ")" + (i + 1U == schema.fields.size() ? "" : ","));
 	}
 	append_line(output, "\t);");
 	append_line(output, "};");

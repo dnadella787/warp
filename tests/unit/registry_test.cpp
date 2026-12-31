@@ -1,5 +1,5 @@
 #include "server/router/registry.hpp"
-#include "server/router/route_pattern.hpp"
+#include "warp/server/router/detail/route_pattern.hpp"
 #include "warp/http/contracts.hpp"
 #include "warp/server/router/route_spec.hpp"
 #include "warp/warp.hpp"

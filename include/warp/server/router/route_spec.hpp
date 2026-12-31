@@ -7,123 +7,12 @@
 #include <string_view>
 
 #include "warp/http/http.hpp"
-#include "query_constraints.hpp"
+#include "detail/query_ambiguity.hpp"
 #include "route_path.hpp"
 
 namespace warp::http {
 
 namespace detail {
-
-struct query_constraint_match_score {
-	std::size_t matched_constraints {};
-	std::size_t matched_exact_constraints {};
-};
-
-enum class query_value_state {
-	absent,
-	lhs_exact,
-	rhs_exact,
-	other_present,
-};
-
-[[nodiscard]] constexpr query_constraint_presence constraint_presence(query_constraint_descriptor constraint) noexcept {
-	return constraint.presence;
-}
-
-[[nodiscard]] constexpr bool constraint_has_exact_value(query_constraint_descriptor constraint) noexcept {
-	return constraint.exact_value.has_value();
-}
-
-[[nodiscard]] constexpr std::string_view constraint_exact_value(query_constraint_descriptor constraint) noexcept {
-	return constraint.exact_value.value_or(std::string_view {});
-}
-
-[[nodiscard]] constexpr bool query_constraints_can_overlap(query_constraint_descriptor lhs,
-                                                           query_constraint_descriptor rhs) noexcept {
-	if (constraint_presence(lhs) == query_constraint_presence::forbidden &&
-	    constraint_presence(rhs) == query_constraint_presence::forbidden) {
-		return true;
-	}
-	if (constraint_presence(lhs) == query_constraint_presence::forbidden) {
-		return constraint_presence(rhs) != query_constraint_presence::required;
-	}
-	if (constraint_presence(rhs) == query_constraint_presence::forbidden) {
-		return constraint_presence(lhs) != query_constraint_presence::required;
-	}
-	if (constraint_presence(lhs) != query_constraint_presence::required &&
-	    constraint_presence(rhs) != query_constraint_presence::required) {
-		return true;
-	}
-	if (!constraint_has_exact_value(lhs) || !constraint_has_exact_value(rhs)) {
-		return true;
-	}
-	return constraint_exact_value(lhs) == constraint_exact_value(rhs);
-}
-
-[[nodiscard]] constexpr bool query_match_scores_equal(query_constraint_match_score lhs,
-                                                      query_constraint_match_score rhs) noexcept {
-	return lhs.matched_constraints == rhs.matched_constraints &&
-	       lhs.matched_exact_constraints == rhs.matched_exact_constraints;
-}
-
-[[nodiscard]] constexpr bool exact_value_matches_state(std::string_view exact_value, std::string_view lhs_exact_value,
-                                                       std::string_view rhs_exact_value,
-                                                       query_value_state state) noexcept {
-	switch (state) {
-	case query_value_state::absent:
-	case query_value_state::other_present:
-		return false;
-	case query_value_state::lhs_exact:
-		return !lhs_exact_value.empty() && exact_value == lhs_exact_value;
-	case query_value_state::rhs_exact:
-		return !rhs_exact_value.empty() && exact_value == rhs_exact_value;
-	}
-	return false;
-}
-
-[[nodiscard]] constexpr bool
-query_constraint_accepts_state(const std::optional<query_constraint_descriptor> &constraint,
-                               std::string_view lhs_exact_value, std::string_view rhs_exact_value,
-                               query_value_state state) noexcept {
-	if (!constraint.has_value()) {
-		return true;
-	}
-	if (constraint_presence(*constraint) == query_constraint_presence::forbidden) {
-		return state == query_value_state::absent;
-	}
-	if (state == query_value_state::absent) {
-		return constraint_presence(*constraint) == query_constraint_presence::optional;
-	}
-	if (!constraint_has_exact_value(*constraint)) {
-		return true;
-	}
-	return exact_value_matches_state(constraint_exact_value(*constraint), lhs_exact_value, rhs_exact_value, state);
-}
-
-[[nodiscard]] constexpr query_constraint_match_score
-query_constraint_score(const std::optional<query_constraint_descriptor> &constraint, query_value_state state) noexcept {
-	if (!constraint.has_value()) {
-		return {};
-	}
-	if (constraint_presence(*constraint) == query_constraint_presence::forbidden) {
-		return {.matched_constraints = 1};
-	}
-	if (state == query_value_state::absent) {
-		return {};
-	}
-	return {
-	    .matched_constraints = 1,
-	    .matched_exact_constraints = constraint_has_exact_value(*constraint) ? 1U : 0U,
-	};
-}
-
-[[nodiscard]] constexpr query_constraint_match_score add_query_match_scores(query_constraint_match_score lhs,
-                                                                            query_constraint_match_score rhs) noexcept {
-	return {
-	    .matched_constraints = lhs.matched_constraints + rhs.matched_constraints,
-	    .matched_exact_constraints = lhs.matched_exact_constraints + rhs.matched_exact_constraints,
-	};
-}
 
 [[nodiscard]] constexpr bool route_shape_matches(std::string_view lhs, std::string_view rhs) noexcept {
 	if (lhs == "/" || rhs == "/") {
@@ -161,82 +50,6 @@ query_constraint_score(const std::optional<query_constraint_descriptor> &constra
 	}
 }
 
-template <std::size_t Capacity>
-struct constraint_name_set {
-	std::array<std::string_view, Capacity> names {};
-	std::size_t size {};
-};
-
-[[nodiscard]] constexpr bool constraint_name_set_contains(const auto &names, std::string_view name) noexcept {
-	for (std::size_t i = 0; i < names.size; ++i) {
-		if (names.names[i] == name) {
-			return true;
-		}
-	}
-	return false;
-}
-
-template <typename Spec>
-[[nodiscard]] constexpr std::optional<query_constraint_descriptor>
-find_query_constraint_descriptor(std::string_view name) noexcept {
-	for (const auto &descriptor : Spec::query_constraints) {
-		if (descriptor.name == name) {
-			return descriptor;
-		}
-	}
-	return std::nullopt;
-}
-
-template <typename Lhs, typename Rhs>
-[[nodiscard]] constexpr auto combined_constraint_names() noexcept {
-	constexpr std::size_t capacity = Lhs::query_constraint_count + Rhs::query_constraint_count;
-	constraint_name_set<capacity> result;
-	for (const auto &descriptor : Lhs::query_constraints) {
-		result.names[result.size++] = descriptor.name;
-	}
-	for (const auto &descriptor : Rhs::query_constraints) {
-		if (!constraint_name_set_contains(result, descriptor.name)) {
-			result.names[result.size++] = descriptor.name;
-		}
-	}
-	return result;
-}
-
-template <typename Lhs, typename Rhs, std::size_t Capacity>
-[[nodiscard]] consteval bool route_specs_can_tie_on_score(const constraint_name_set<Capacity> &names, std::size_t index,
-                                                          query_constraint_match_score lhs_score = {},
-                                                          query_constraint_match_score rhs_score = {}) {
-	if (index == names.size) {
-		return query_match_scores_equal(lhs_score, rhs_score);
-	}
-
-	const auto lhs_descriptor = find_query_constraint_descriptor<Lhs>(names.names[index]);
-	const auto rhs_descriptor = find_query_constraint_descriptor<Rhs>(names.names[index]);
-	const auto lhs_exact_value =
-	    lhs_descriptor.has_value() ? lhs_descriptor->exact_value.value_or(std::string_view {}) : std::string_view {};
-	const auto rhs_exact_value =
-	    rhs_descriptor.has_value() ? rhs_descriptor->exact_value.value_or(std::string_view {}) : std::string_view {};
-
-	constexpr std::array<query_value_state, 4> states {
-	    query_value_state::absent,
-	    query_value_state::lhs_exact,
-	    query_value_state::rhs_exact,
-	    query_value_state::other_present,
-	};
-	for (const auto state : states) {
-		if (!query_constraint_accepts_state(lhs_descriptor, lhs_exact_value, rhs_exact_value, state) ||
-		    !query_constraint_accepts_state(rhs_descriptor, lhs_exact_value, rhs_exact_value, state)) {
-			continue;
-		}
-		if (route_specs_can_tie_on_score<Lhs, Rhs>(
-		        names, index + 1, add_query_match_scores(lhs_score, query_constraint_score(lhs_descriptor, state)),
-		        add_query_match_scores(rhs_score, query_constraint_score(rhs_descriptor, state)))) {
-			return true;
-		}
-	}
-	return false;
-}
-
 /**
  * how to read:
  * - let U := typename std::remove_cvref_t<T>::value_type and U == query_constraint_descriptor
@@ -268,14 +81,7 @@ template <route_registration_spec_impl Lhs, route_registration_spec_impl Rhs>
 	if (!route_shape_matches(Lhs::path_view(), Rhs::path_view())) {
 		return false;
 	}
-	for (const auto &lhs : Lhs::query_constraints) {
-		for (const auto &rhs : Rhs::query_constraints) {
-			if (lhs.name == rhs.name && !query_constraints_can_overlap(lhs, rhs)) {
-				return false;
-			}
-		}
-	}
-	return route_specs_can_tie_on_score<Lhs, Rhs>(combined_constraint_names<Lhs, Rhs>(), 0);
+	return query_routes_are_ambiguous(Lhs::query_constraints, Rhs::query_constraints);
 }
 
 template <route_registration_spec_impl... Specs>

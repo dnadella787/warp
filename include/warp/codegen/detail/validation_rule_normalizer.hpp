@@ -1,33 +1,31 @@
-#include "codegen/validation_rule_normalizer.hpp"
+#pragma once
+
+#include "warp/codegen/detail/model.hpp"
 
 #include <string>
 #include <variant>
 
-#include "codegen/model_diagnostics.hpp"
+#include "warp/codegen/detail/model_diagnostics.hpp"
 
 namespace warp::codegen::detail {
 
-namespace {
-
-[[nodiscard]] bool is_validation_value_integral(const numeric_validation_value &value) {
+[[nodiscard]] constexpr bool is_validation_value_integral(const numeric_validation_value &value) {
 	return std::holds_alternative<std::int64_t>(value);
 }
 
-[[nodiscard]] std::int64_t as_int64_validation_value(const numeric_validation_value &value) {
+[[nodiscard]] constexpr std::int64_t as_int64_validation_value(const numeric_validation_value &value) {
 	return std::get<std::int64_t>(value);
 }
 
-[[nodiscard]] double as_double_validation_value(const numeric_validation_value &value) {
+[[nodiscard]] constexpr double as_double_validation_value(const numeric_validation_value &value) {
 	if (const auto *integer = std::get_if<std::int64_t>(&value)) {
 		return static_cast<double>(*integer);
 	}
 	return std::get<double>(value);
 }
 
-} // namespace
-
-validation_rules validation_rule_normalizer::normalize(const validation_rule_spec &input, value_kind kind,
-                                                       source_span fallback_span, std::string_view subject) const {
+constexpr validation_rules normalize_validation_rules(const validation_rule_spec &input, value_kind kind,
+                                                      source_span fallback_span, std::string_view subject) {
 	validation_rules output;
 
 	auto reject = [&](source_span span, std::string message) {

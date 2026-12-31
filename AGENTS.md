@@ -108,7 +108,7 @@ Read codegen in this order:
 2. `src/codegen/codegen_cli.cpp`
 3. `include/warp/codegen/generator.hpp` and `src/codegen/generator.cpp`
 4. `src/codegen/spec_parser.hpp` and `src/codegen/spec_parser.cpp`
-5. `src/codegen/model.hpp` and `src/codegen/model.cpp`
+5. `include/warp/codegen/detail/model.hpp`, `include/warp/codegen/detail/model_builder.hpp` and `include/warp/codegen/contract.hpp`
 6. `src/codegen/data_class_emitter.cpp`
 7. `src/codegen/resource_stub_emitter.cpp`
 8. `include/warp/codegen/http_adapter.hpp`

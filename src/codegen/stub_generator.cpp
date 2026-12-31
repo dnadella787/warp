@@ -1,3 +1,4 @@
+#include "warp/codegen/detail/model_builder.hpp"
 #include "stub_generator.hpp"
 
 #include <stdexcept>

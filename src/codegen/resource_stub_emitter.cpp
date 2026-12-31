@@ -80,7 +80,7 @@ bool schema_type_has_validation(const api_model &model, const schema_type &type)
 			throw std::invalid_argument("unknown object schema: " + type.object_name);
 		}
 		for (const auto &field : schema->fields) {
-			if (!field.validation.empty() || schema_type_has_validation(model, field.type)) {
+			if (!field.type.validation.empty() || schema_type_has_validation(model, field.type)) {
 				return true;
 			}
 		}
@@ -170,7 +170,7 @@ std::string binding_expression(const std::string &request_type, const parameter_
 }
 
 void emit_request_parameter_validation(std::string &output, const parameter_model &parameter) {
-	const auto &rules = parameter.validation;
+	const auto &rules = parameter.type.validation;
 	if (rules.empty()) {
 		return;
 	}
@@ -204,7 +204,7 @@ void emit_request_parameter_validation(std::string &output, const parameter_mode
 
 bool endpoint_has_request_validation(const api_model &model, const endpoint_model &endpoint) {
 	for (const auto &parameter : endpoint.request.parameters) {
-		if (!parameter.validation.empty()) {
+		if (!parameter.type.validation.empty()) {
 			return true;
 		}
 	}

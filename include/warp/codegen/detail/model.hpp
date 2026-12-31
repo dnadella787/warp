@@ -10,7 +10,8 @@
 #include <vector>
 
 #include "warp/codegen/detail/spec_model.hpp"
-#include "server/router/compiled_route.hpp"
+#include "warp/server/router/detail/compiled_query_constraint.hpp"
+#include "warp/server/router/detail/route_pattern.hpp"
 
 namespace warp::codegen {
 
@@ -30,21 +31,14 @@ struct validation_rules {
 };
 
 struct schema_type {
-	enum class kind {
-		string_value,
-		int64_value,
-		double_value,
-		bool_value,
-		object_value,
-		array_value,
-	};
-
+	using kind = value_kind;
 	kind type {kind::string_value};
 	std::string object_name;
 	std::unique_ptr<schema_type> element_type;
+	validation_rules validation;
 
 	schema_type() = default;
-	explicit schema_type(kind value) : type(value) {
+	constexpr explicit schema_type(kind value) : type(value) {
 	}
 	schema_type(const schema_type &other);
 	schema_type &operator=(const schema_type &other);
@@ -58,7 +52,6 @@ struct field_model {
 	std::string member_name;
 	schema_type type;
 	bool required {true};
-	validation_rules validation;
 };
 
 struct object_schema_model {
@@ -74,7 +67,6 @@ struct parameter_model {
 	parameter_location location {parameter_location::query};
 	schema_type type;
 	bool required {true};
-	validation_rules validation;
 };
 
 struct request_model {
@@ -101,6 +93,7 @@ struct query_route_model {
 
 struct endpoint_model {
 	source_span span {};
+	source_span name_span {};
 	std::string resource_name;
 	std::string endpoint_name;
 	std::string endpoint_spec_name;
@@ -113,6 +106,7 @@ struct endpoint_model {
 	request_model request;
 	response_model response;
 	std::optional<query_route_model> query_route;
+	std::size_t route_group_index {};
 };
 
 struct route_group_model {
@@ -141,7 +135,5 @@ struct api_model {
 };
 
 using ApiModel = api_model;
-
-[[nodiscard]] api_model build_api_model(const spec_ast &spec, std::string_view namespace_override = {});
 
 } // namespace warp::codegen

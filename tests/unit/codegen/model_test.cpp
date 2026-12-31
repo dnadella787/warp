@@ -1,4 +1,4 @@
-#include "codegen/model.hpp"
+#include "warp/codegen/detail/model_builder.hpp"
 #include "codegen/spec_parser.hpp"
 
 #include <gtest/gtest.h>
@@ -529,18 +529,18 @@ resources:
 
 	const auto &page = endpoint.request.parameters[0];
 	EXPECT_FALSE(page.required);
-	ASSERT_TRUE(page.validation.min.has_value());
-	ASSERT_TRUE(page.validation.max.has_value());
-	EXPECT_EQ(std::get<std::int64_t>(*page.validation.min), 1);
-	EXPECT_EQ(std::get<std::int64_t>(*page.validation.max), 50);
+	ASSERT_TRUE(page.type.validation.min.has_value());
+	ASSERT_TRUE(page.type.validation.max.has_value());
+	EXPECT_EQ(std::get<std::int64_t>(*page.type.validation.min), 1);
+	EXPECT_EQ(std::get<std::int64_t>(*page.type.validation.max), 50);
 
 	const auto &search = endpoint.request.parameters[1];
 	EXPECT_FALSE(search.required);
 	EXPECT_EQ(search.source_name, "search");
-	ASSERT_TRUE(search.validation.min_length.has_value());
-	ASSERT_TRUE(search.validation.max_length.has_value());
-	EXPECT_EQ(*search.validation.min_length, 2U);
-	EXPECT_EQ(*search.validation.max_length, 64U);
+	ASSERT_TRUE(search.type.validation.min_length.has_value());
+	ASSERT_TRUE(search.type.validation.max_length.has_value());
+	EXPECT_EQ(*search.type.validation.min_length, 2U);
+	EXPECT_EQ(*search.type.validation.max_length, 64U);
 
 	ASSERT_TRUE(endpoint.request.body_type.has_value());
 	const auto *schema = model.find_schema(endpoint.request.body_type->object_name);
@@ -549,16 +549,16 @@ resources:
 
 	const auto &display_name = schema->fields[0];
 	EXPECT_FALSE(display_name.required);
-	ASSERT_TRUE(display_name.validation.min_length.has_value());
-	ASSERT_TRUE(display_name.validation.max_length.has_value());
-	EXPECT_EQ(*display_name.validation.min_length, 3U);
-	EXPECT_EQ(*display_name.validation.max_length, 32U);
+	ASSERT_TRUE(display_name.type.validation.min_length.has_value());
+	ASSERT_TRUE(display_name.type.validation.max_length.has_value());
+	EXPECT_EQ(*display_name.type.validation.min_length, 3U);
+	EXPECT_EQ(*display_name.type.validation.max_length, 32U);
 
 	const auto &rating = schema->fields[1];
-	ASSERT_TRUE(rating.validation.min.has_value());
-	ASSERT_TRUE(rating.validation.max.has_value());
-	EXPECT_DOUBLE_EQ(std::get<double>(*rating.validation.min), 0.5);
-	EXPECT_DOUBLE_EQ(std::get<double>(*rating.validation.max), 5.0);
+	ASSERT_TRUE(rating.type.validation.min.has_value());
+	ASSERT_TRUE(rating.type.validation.max.has_value());
+	EXPECT_DOUBLE_EQ(std::get<double>(*rating.type.validation.min), 0.5);
+	EXPECT_DOUBLE_EQ(std::get<double>(*rating.type.validation.max), 5.0);
 }
 
 TEST(ApiModelTest, RejectsInvalidParameterValidationRuleCombinations) {

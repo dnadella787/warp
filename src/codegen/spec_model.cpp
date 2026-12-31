@@ -48,29 +48,6 @@ schema primitive(value_kind kind, bool nullable) {
 
 } // namespace
 
-std::string_view to_string(value_kind kind) noexcept {
-	switch (kind) {
-	case value_kind::string_value:
-		return "string";
-	case value_kind::int64_value:
-		return "int64";
-	case value_kind::double_value:
-		return "double";
-	case value_kind::bool_value:
-		return "bool";
-	case value_kind::object_value:
-		return "object";
-	case value_kind::array_value:
-		return "array";
-	}
-	return "unknown";
-}
-
-bool is_primitive(value_kind kind) noexcept {
-	return kind == value_kind::string_value || kind == value_kind::int64_value || kind == value_kind::double_value ||
-	       kind == value_kind::bool_value;
-}
-
 bool validation_rule_spec::empty() const noexcept {
 	return !min.has_value() && !max.has_value() && !min_length.has_value() && !max_length.has_value();
 }

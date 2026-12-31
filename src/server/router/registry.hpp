@@ -10,7 +10,8 @@
 #include "warp/http/http.hpp"
 #include "warp/server/router/query_constraints.hpp"
 #include "warp/http/string_map.hpp"
-#include "query_constraint_semantics.hpp"
+#include "compiled_route.hpp"
+#include "warp/server/router/detail/query_ambiguity.hpp"
 
 namespace warp::server {
 
@@ -69,12 +70,12 @@ private:
 	                                                    const std::vector<std::string_view> &segments,
 	                                                    std::size_t segment_index = 0);
 	[[nodiscard]] static const route_entry *match_leaf_routes(const node &current, const http::request &req);
-	[[nodiscard]] static std::optional<http::routing_detail::query_constraint_match_score>
+	[[nodiscard]] static std::optional<http::detail::query_constraint_match_score>
 	match_query_constraints(const route_entry &route, const http::request &req);
 	[[nodiscard]] static bool is_better_match(const route_entry &candidate,
-	                                          http::routing_detail::query_constraint_match_score candidate_score,
+	                                          http::detail::query_constraint_match_score candidate_score,
 	                                          const route_entry &current_best,
-	                                          http::routing_detail::query_constraint_match_score current_best_score);
+	                                          http::detail::query_constraint_match_score current_best_score);
 	static void apply_path_params(http::request &req, const std::vector<std::string_view> &segments,
 	                              const route_entry &route);
 

@@ -120,13 +120,11 @@ set(warp_codegen_sources
     src/codegen/data_class_emitter.cpp
     src/codegen/generator.cpp
     src/codegen/model.cpp
-    src/codegen/query_route_analyzer.cpp
     src/codegen/resource_emitter.cpp
     src/codegen/resource_stub_emitter.cpp
     src/codegen/spec_model.cpp
     src/codegen/spec_parser.cpp
-    src/codegen/stub_generator.cpp
-    src/codegen/validation_rule_normalizer.cpp)
+    src/codegen/stub_generator.cpp)
 
 set(warp_http_sources
         src/logging/logger.cpp
@@ -261,9 +259,15 @@ set(warp_public_headers
     include/warp/json.hpp
     include/warp/validation.hpp
     include/warp/detail/type_traits.hpp
+    include/warp/codegen/contract.hpp
     include/warp/codegen/embedded_yaml.hpp
     include/warp/codegen/detail/diagnostics.hpp
     include/warp/codegen/detail/spec_ast_decoder.hpp
+    include/warp/codegen/detail/model.hpp
+    include/warp/codegen/detail/model_builder.hpp
+    include/warp/codegen/detail/model_diagnostics.hpp
+    include/warp/codegen/detail/query_route_analyzer.hpp
+    include/warp/codegen/detail/validation_rule_normalizer.hpp
     include/warp/codegen/detail/spec_model.hpp
     include/warp/codegen/detail/yaml_document_parser.hpp
     include/warp/codegen/generator.hpp
@@ -287,6 +291,9 @@ set(warp_public_headers
     include/warp/server/detail/route_definition.hpp
     include/warp/server/interceptor/interceptor.h
     include/warp/server/job.hpp
+    include/warp/server/router/detail/compiled_query_constraint.hpp
+    include/warp/server/router/detail/query_ambiguity.hpp
+    include/warp/server/router/detail/route_pattern.hpp
     include/warp/server/router/query_constraints.hpp
     include/warp/server/router/route_fixed_string.hpp
     include/warp/server/router/route_path.hpp

@@ -21,8 +21,28 @@ enum class value_kind {
 	array_value,
 };
 
-[[nodiscard]] std::string_view to_string(value_kind kind) noexcept;
-[[nodiscard]] bool is_primitive(value_kind kind) noexcept;
+[[nodiscard]] constexpr std::string_view to_string(value_kind kind) noexcept {
+	switch (kind) {
+	case value_kind::string_value:
+		return "string";
+	case value_kind::int64_value:
+		return "int64";
+	case value_kind::double_value:
+		return "double";
+	case value_kind::bool_value:
+		return "bool";
+	case value_kind::object_value:
+		return "object";
+	case value_kind::array_value:
+		return "array";
+	}
+	return "unknown";
+}
+
+[[nodiscard]] constexpr bool is_primitive(value_kind kind) noexcept {
+	return kind == value_kind::string_value || kind == value_kind::int64_value || kind == value_kind::double_value ||
+	       kind == value_kind::bool_value;
+}
 
 using numeric_validation_value = std::variant<std::int64_t, double>;
 

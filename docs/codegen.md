@@ -15,16 +15,16 @@ same spec as the CLI.
 
 ```cpp
 #pragma once
-#include <warp/codegen/embedded_yaml.hpp>
+#include <warp/codegen/contract.hpp>
 
 inline constexpr unsigned char yaml[] = {
 #embed "users_api.yaml" suffix(,)
     0};
 
-inline constexpr auto endpoint_count = [] consteval {
-    const auto spec = warp::codegen::parse_embedded_yaml({yaml, sizeof(yaml) - 1});
-    return spec.resources.front().endpoints.size();
-}();
+inline constexpr auto contract = warp::codegen::normalize_embedded_yaml({yaml, sizeof(yaml) - 1});
+static_assert(contract.operations.size() == 2);
+static_assert(contract.operation("create_user").status == 201);
+static_assert(contract.operation("users", "health").status == 204);
 ```
 
 The extra byte keeps the array valid for an empty file. The explicit extent
@@ -33,12 +33,34 @@ and permits a final line without a newline. A missing file fails at
 `#embed`. Empty or comment-only input fails at line 1, column 1. GCC reports
 the parser's diagnostic in the exception message during constant evaluation.
 
-The returned tree owns its strings and child schemas. Read it inside the
-immediate function and return values such as counts or source spans. To keep
-text, copy it with `std::define_static_string` as in the
-[installed consumer](../examples/consumer/main.cpp). Views into the temporary
-tree cannot outlive that evaluation. No parsing runs at startup or per request.
-Continue using the CLI for normalized models and generated handlers.
+The contract uses the CLI's normalization rules. An operation is identified
+by its resource and operation names within one document. Use the original
+names for lookup. A short name must be unique across resources. For example,
+the [overloaded fixture](../tests/fixtures/codegen/overloaded_handler_api.yaml)
+requires `contract.operation("admin", "health")` or
+`contract.operation("users", "health")`. The compiler rejects a missing or
+ambiguous lookup. Two documents may use the same names independently.
+
+Operations expose the sanitized handler name, method, path, parameters,
+request and response body modes, body types and response status. Follow
+`element` through each array layer. An object's `object_name` identifies its
+entry in `contract.schemas`. Fields preserve wire names, C++ member names,
+required flags and source positions. Numeric and length bounds live on the
+scalar type, including array elements. A null bound means no limit.
+
+The compiler checks parameter declarations, body restrictions, validation
+ranges, identifier collisions and route ambiguity. A required query parameter
+makes a route query-aware. Within a method and path group, other routing keys
+omitted by that variant are forbidden. A variant with only optional parameters
+can serve as the single fallback. Handwritten exact-value constraints and
+embedded routes use the same ambiguity checks. YAML syntax is unchanged.
+
+The [installed consumer](../examples/consumer/main.cpp) reads a resource name
+from the contract. Strings, nested types and lists use compiler-owned static
+storage. The lower-level `parse_embedded_yaml` in
+`<warp/codegen/embedded_yaml.hpp>` returns a temporary owning tree that must be
+consumed within constant evaluation. Neither path parses YAML at startup or
+per request. Continue using the CLI for generated C++ types and handlers.
 
 Embedded input is limited to 256 KiB. Both paths allow up to 8,192 nonblank,
 noncomment lines and 64 nested blocks. Compiler evaluation budgets can impose
