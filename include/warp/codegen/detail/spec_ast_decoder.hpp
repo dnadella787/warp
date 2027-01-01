@@ -312,10 +312,11 @@ constexpr schema parse_schema(const yaml_node &node, bool allow_schema_name) {
 			}
 		}
 		schema parsed;
-		parsed.span = ref->key_span;
+		parsed.span = span_of(node);
+		parsed.reference_span = ref->key_span;
 		parsed.reference = parse_string(*ref, "schema reference");
 		if (parsed.reference.empty()) {
-			throw spec_error(parsed.span, "spec.invalid_reference", "schema reference cannot be empty");
+			throw spec_error(parsed.reference_span, "spec.invalid_reference", "schema reference cannot be empty");
 		}
 		return parsed;
 	}
@@ -527,15 +528,18 @@ constexpr spec_ast decode_spec_ast(const yaml_node &document) {
 
 	if (const auto *schemas = find_key(document, "schemas")) {
 		expect_kind(*schemas, yaml_node::kind::map, "schemas");
-		for (const auto &[name, node] : schemas->map_values) {
+		for (const auto &[key, node] : schemas->map_values) {
+			// Unlike fixed YAML keywords, schema keys are names matched against scalar $ref values.
+			auto name = parse_scalar_text(key);
+			if (name.empty())
+				throw spec_error(node.key_span, "spec.invalid_schema_name", "schema name cannot be empty");
 			if (const auto *duplicate = find_key(node, "name")) {
 				throw spec_error(duplicate->key_span, "spec.duplicate_semantic_key",
 				                 "schema '" + name + "' already has a name from its mapping key");
 			}
 			auto definition = parse_schema(node);
-			definition.name = name;
-			if (definition.reference.empty())
-				definition.span = node.key_span;
+			definition.name = std::move(name);
+			definition.span = node.key_span;
 			spec.schemas.push_back(std::move(definition));
 		}
 	}

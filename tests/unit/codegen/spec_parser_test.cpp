@@ -146,6 +146,10 @@ endpoints:
 }
 
 TEST(SpecParserTest, RejectsConflictingSchemaDeclarations) {
+	const auto empty = capture_spec_diagnostic(
+	    [] { static_cast<void>(parse_api_spec("schemas:\n  '': string\nendpoints:\n  - path: /\n")); });
+	EXPECT_EQ(empty.code, "spec.invalid_schema_name");
+	EXPECT_EQ(empty.span.line, 2U);
 	const auto duplicate = capture_spec_diagnostic(
 	    [] { static_cast<void>(parse_api_spec("schemas:\n  User:\n    type: string\n    name: Other\n")); });
 	EXPECT_EQ(duplicate.code, "spec.duplicate_semantic_key");

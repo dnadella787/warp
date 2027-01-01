@@ -133,6 +133,13 @@ endpoints:
 	EXPECT_EQ(endpoints[1].response.body_type->object_name, "other_user");
 }
 
+TEST(ApiModelTest, RejectsDuplicateSchemaNamesAfterUnquoting) {
+	const auto spec = parse_api_spec("schemas:\n  User: string\n  'User':\n    $ref: User\nendpoints:\n  - path: /\n");
+	const auto error = capture_diagnostic([&] { static_cast<void>(build_api_model(spec)); });
+	EXPECT_EQ(error.code, "model.duplicate_schema");
+	EXPECT_EQ(error.span.line, 3U);
+}
+
 TEST(ApiModelTest, PreservesScalarConstraintsThroughAliasesAndNamedArrays) {
 	const auto model = build_api_model(parse_api_spec(R"(schemas:
   Names:

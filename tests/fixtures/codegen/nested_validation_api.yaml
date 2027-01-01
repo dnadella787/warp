@@ -32,7 +32,7 @@ resources:
               - name: counts
                 type: array
                 items:
-                  $ref: CountEntry
+                  $ref: "Count#Entry"
               - name: extras
                 type: array
                 required: false
@@ -61,11 +61,11 @@ resources:
             items:
               type: array
               items:
-                $ref: CountEntry
+                $ref: "Count#Entry"
         response:
           status: 204
 schemas:
-  CountEntry:
+  'Count#Entry':
     type: object
     fields:
       - name: count

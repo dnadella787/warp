@@ -234,7 +234,7 @@ struct model_builder {
 		};
 		check_depth(1);
 		if (!input.reference.empty()) {
-			const auto &target = resolve_schema(input.reference, input.span, depth + 1);
+			const auto &target = resolve_schema(input.reference, input.reference_span, depth + 1);
 			check_depth(target.height + 1);
 			return {target.type, target.height + 1};
 		}

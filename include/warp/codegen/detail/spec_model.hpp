@@ -75,6 +75,7 @@ struct schema {
 	bool nullable {false};
 	std::string name;
 	std::string reference;
+	source_span reference_span {};
 	std::vector<std::unique_ptr<schema>> owned_children;
 	std::vector<schema_field> fields;
 	schema *element_type {nullptr};

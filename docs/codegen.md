@@ -253,6 +253,8 @@ the build. Warp checks unused definitions too. An unknown reference or a cycle
 through fields, arrays or aliases reports the offending reference's YAML location.
 Each expanded schema path can contain up to 64 nodes, counting references as
 well as the definitions they point to. This also bounds chains of flat aliases.
+Schema reuse shares the type. Each object field still owns its value. Repeating
+large nested objects in several fields can quickly multiply the size of a request.
 
 ## Ahead-of-time generation with the CLI
 
