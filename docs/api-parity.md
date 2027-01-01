@@ -33,8 +33,9 @@ python3 benchmarks/api/scale.py --ops-limit 134217728 100 1000'
 Each row is a single observation. After a clean build in an empty directory,
 each step edits one input, recompiles affected sources and relinks. The first
 handler adds one, the shared offset changes from one to two, then the YAML
-adds a lower bound to the first request. Only the handler edit reuses the
-caller object. The driver runs every resulting binary and checks the sum.
+changes the first request body from int64 to bool. Only the handler edit reuses
+the caller object. The driver checks the sum after every build. The first handler
+includes the body size in its result so a stale model fails the YAML check.
 These explicitly scheduled rebuilds measure compiler work. The baseline
 separately tests Ninja dependency tracking.
 
@@ -49,16 +50,16 @@ builds stop at the first failing translation unit and have no incremental data.
 
 | Operations | Units | GCC budget | Generated clean s | Embedded clean s | Embedded handler edit s |
 | ---: | ---: | --- | ---: | ---: | ---: |
-| 10 | 1 | Default | 0.669 | 1.334 | 1.375 |
-| 10 | 2 | Default | 1.288 | 2.717 | 1.402 |
-| 100 | 1 | Default | 0.920 | Failed | — |
-| 100 | 2 | Default | 1.617 | Failed | — |
-| 1,000 | 1 | Default | 1.111 | Failed | — |
-| 1,000 | 2 | Default | 2.017 | Failed | — |
-| 100 | 1 | Raised | 0.692 | 6.740 | 6.881 |
-| 100 | 2 | Raised | 1.381 | 13.676 | 6.906 |
+| 10 | 1 | Default | 0.718 | 1.415 | 1.432 |
+| 10 | 2 | Default | 1.353 | 2.738 | 1.427 |
+| 100 | 1 | Default | 0.699 | Failed | — |
+| 100 | 2 | Default | 1.427 | Failed | — |
+| 1,000 | 1 | Default | 1.089 | Failed | — |
+| 1,000 | 2 | Default | 2.138 | Failed | — |
+| 100 | 1 | Raised | 0.732 | 6.909 | 6.833 |
+| 100 | 2 | Raised | 1.398 | 13.506 | 6.763 |
 | 1,000 | 1 | Raised | 1.073 | Failed | — |
-| 1,000 | 2 | Raised | 2.046 | Failed | — |
+| 1,000 | 2 | Raised | 2.111 | Failed | — |
 
 All six failures exhausted GCC’s constexpr operation budget. At 1,000
 operations even the raised budget failed after 16 s and 2.72 GiB peak RSS.
@@ -76,7 +77,8 @@ schemas. More fields, constraints or nesting change the cost.
 The [dispatch benchmark](../benchmarks/api/dispatch.cpp) uses both endpoint
 contracts from [users_api.yaml](../examples/codegen/users_api.yaml) in one
 Release executable (`-O3 -DNDEBUG`, linked to the same Debug Warp library).
-It starts after route matching with a prepared POST request. Each call binds
+CMake runs the installed generator on the same spec embedded by the compiler.
+The benchmark starts after route matching with a prepared POST request. Each call binds
 path, query, header and JSON, validates and produces a response. Valid input
 uses Alice and must return 201 with the expected JSON. Al must return 400 with
 `constraint_violation` and skip the handler. The asynchronous contract owns a
@@ -112,17 +114,18 @@ and over-aligned allocation. These measurements exclude socket and TLS costs.
 
 | Contract | Path | CPU ns/req | Alloc/req | Peak KiB | Mean ns/req | Req/s |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Generated | Sync valid | 760.4 | 12 | 19108 | 760.5 | 1314941 |
-| Embedded | Sync valid | 772.9 | 12 | 19104 | 773.0 | 1293745 |
-| Generated | Sync invalid | 1025.6 | 23 | 19108 | 1025.6 | 975065 |
-| Embedded | Sync invalid | 1090.4 | 23 | 19100 | 1090.4 | 917088 |
-| Generated | Async valid | 1099.8 | 20 | 19108 | 1099.8 | 909232 |
-| Embedded | Async valid | 1097.1 | 20 | 19108 | 1097.1 | 911529 |
-| Generated | Async invalid | 1260.9 | 30 | 19108 | 1260.9 | 793079 |
-| Embedded | Async invalid | 1313.1 | 30 | 19100 | 1313.0 | 761599 |
+| Generated | Sync valid | 780.4 | 12 | 18940 | 780.4 | 1281387 |
+| Embedded | Sync valid | 783.8 | 12 | 18944 | 783.8 | 1275908 |
+| Generated | Sync invalid | 1019.8 | 23 | 18940 | 1019.8 | 980620 |
+| Embedded | Sync invalid | 1094.8 | 23 | 18944 | 1094.8 | 913450 |
+| Generated | Async valid | 1081.4 | 20 | 18936 | 1081.4 | 924696 |
+| Embedded | Async valid | 1137.2 | 20 | 18944 | 1137.3 | 879294 |
+| Generated | Async invalid | 1220.4 | 30 | 18936 | 1220.4 | 819398 |
+| Embedded | Async invalid | 1279.1 | 30 | 18924 | 1279.3 | 781705 |
 
-Successful CPU medians differed by less than 2%. Invalid embedded responses
-cost about 6% more CPU inline and 4% more in the async path. Three short runs
+Successful embedded CPU medians were within 1% inline and about 5% higher
+across suspension. Invalid embedded responses cost about 7% more CPU inline
+and 5% more on the async path. Three short runs
 are insufficient to establish small differences reliably. All allocation
 counts matched. The [allocation check](../tests/validation_allocations.cpp)
 also measured 4,000 allocations for 1,000 bindings with or without reflected
@@ -131,6 +134,18 @@ The [counted-field test](../tests/unit/endpoint_test.cpp) checks a single
 validation visit and short-circuiting. Both benchmark cases use the same
 [bind implementation](../include/warp/http/endpoint.hpp). The inline branch
 returns a response directly, checked by static assertion, with no coroutine.
+
+### Scalar validation discrepancy
+
+The original generator ignores a bound on a top-level scalar request body.
+Reproduce with one POST operation named `get0` on `/items0` in the `items`
+resource. Give its `request` the keys `type: int64` and `min: 0`. Removing the
+minimum leaves both CLI outputs byte-identical. With `Content-Type: application/json`
+and body `-1`, `items_get0_request_contract::parse(req).has_value()` is true,
+while the embedded endpoint's request contract rejects the input. The users
+benchmark exercises a constrained object field and does not cover this
+difference. R10 needs a regression test for scalar bodies when switching the
+generator to reflected binding.
 
 ## Diagnostics and development tools
 

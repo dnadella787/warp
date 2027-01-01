@@ -52,10 +52,13 @@ def benchmark(count, units, workflow):
         response = f"demo::items_get{i}_response" if generated else f'api::response<"get{i}">'
         signature = f"{response} get{i}({request} r)"
         header += signature + ";\n"
-        handlers += signature + " { return {r.body + offset}; }\n"
+        handlers += signature + " { return {r.body + offset"
+        if i == 0:
+            handlers += " + static_cast<long>(sizeof(r.body))"
+        handlers += "}; }\n"
         main += f"sum += get{i}({{{i}}}).body;\n"
     main += 'std::printf("%ld", sum); }\n'
-    expected = count * (count + 1) // 2
+    expected = count * (count + 1) // 2 + 8
     include = '#include "api.hpp"\n'
     sources = ["handlers.cpp"]
     if units == 2:
@@ -78,7 +81,9 @@ def benchmark(count, units, workflow):
             expected += count
             Path("api.hpp").write_text(header.replace("offset = 1", "offset = 2"))
         if edit == "yaml":
-            Path("api.yaml").write_text(spec.replace("type: int64", "type: int64\n          min: 0", 1))
+            # The first handler observes the new member size on Linux (8 to 1 byte).
+            expected -= 7
+            Path("api.yaml").write_text(spec.replace("type: int64", "type: bool", 1))
         start = perf_counter()
         generation = cpu = peak = status = 0
         if generated and edit in ("clean", "yaml"):
