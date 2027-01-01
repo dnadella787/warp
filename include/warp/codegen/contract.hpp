@@ -157,6 +157,10 @@ private:
 
 [[nodiscard]] consteval api_contract normalize_embedded_yaml(std::span<const unsigned char> bytes) {
 	const auto model = build_api_model(parse_embedded_yaml(bytes));
+	// define_aggregate can synthesize members, but cannot declare named enumerators.
+	if (!model.enums.empty())
+		detail::fail(model.enums.front().span, "model.embedded_enum",
+		             "enum schemas require build-time generation with warp_generate_stubs or warp_codegen");
 	std::vector<contract_object> schemas;
 	std::vector<contract_operation> operations;
 	for (const auto &schema : model.schemas) {

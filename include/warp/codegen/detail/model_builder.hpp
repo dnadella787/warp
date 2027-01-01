@@ -246,9 +246,11 @@ struct model_builder {
 		type.validation = normalize_validation_rules(input.validation, input.kind, input.span,
 		                                             field_name.empty() ? validation_subject("schema", hint)
 		                                                                : validation_subject("field", field_name));
+		const auto name = input.name.empty() ? hint : input.name;
 		if (input.kind == value_kind::object_value) {
-			type.object_name = normalize_object_schema(input, input.name.empty() ? std::string(hint) : input.name,
-			                                           depth, result.height);
+			type.object_name = normalize_object_schema(input, name, depth, result.height);
+		} else if (input.kind == value_kind::enum_value) {
+			type.object_name = normalize_enum_schema(input, name);
 		} else if (input.kind == value_kind::array_value) {
 			if (!input.element_type) {
 				fail(input.span, "model.missing_array_item", "array schema is missing an item schema");
@@ -260,7 +262,38 @@ struct model_builder {
 		return result;
 	}
 
-	[[nodiscard]] constexpr std::string normalize_object_schema(const schema &input, const std::string &hint,
+	[[nodiscard]] constexpr std::string normalize_enum_schema(const schema &input, std::string_view hint) {
+		if (input.values.empty()) {
+			fail(input.span, "model.empty_enum", "enum schema must declare at least one value");
+		}
+		// GNU mode and the generated header's dependencies define these as object-like macros.
+		// Escape after canonicalization so strict and GNU consumers see identical identifiers.
+		auto enum_identifier = [](std::string name) {
+			if (name == "linux" || name == "unix" || name == "errno" || name == "math_errhandling")
+				name += '_';
+			return name;
+		};
+		enum_schema_model result;
+		result.span = input.span;
+		result.name = enum_identifier(reserve_public_type(hint, input.span, "enum"));
+		local_symbol_table symbols;
+		std::flat_set<std::string_view> wire_names;
+		for (const auto &[span, wire_name] : input.values) {
+			if (wire_name.empty() || wire_name.contains('\0')) {
+				fail(span, "model.invalid_enum_value", "enum value cannot be empty or contain a null byte");
+			}
+			if (!wire_names.insert(wire_name).second) {
+				fail(span, "model.duplicate_enum_value",
+				     "duplicate wire value '" + wire_name + "' in enum '" + result.name + "'");
+			}
+			auto member = symbols.canonical(wire_name, span, "enum '" + result.name + "'");
+			result.values.push_back({wire_name, enum_identifier(std::move(member))});
+		}
+		model.enums.push_back(std::move(result));
+		return model.enums.back().name;
+	}
+
+	[[nodiscard]] constexpr std::string normalize_object_schema(const schema &input, std::string_view hint,
 	                                                            std::size_t depth, std::size_t &height) {
 		object_schema_model object;
 		object.span = input.span;

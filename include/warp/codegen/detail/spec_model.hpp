@@ -20,6 +20,7 @@ enum class value_kind {
 	bool_value,
 	object_value,
 	array_value,
+	enum_value,
 };
 
 [[nodiscard]] constexpr std::string_view to_string(value_kind kind) noexcept {
@@ -36,6 +37,8 @@ enum class value_kind {
 		return "object";
 	case value_kind::array_value:
 		return "array";
+	case value_kind::enum_value:
+		return "enum";
 	}
 	return "unknown";
 }
@@ -69,6 +72,11 @@ struct schema_field {
 	bool required {true};
 };
 
+struct enum_value_spec {
+	source_span span {};
+	std::string wire_name;
+};
+
 struct schema {
 	source_span span {};
 	value_kind kind {value_kind::object_value};
@@ -78,6 +86,7 @@ struct schema {
 	source_span reference_span {};
 	std::vector<std::unique_ptr<schema>> owned_children;
 	std::vector<schema_field> fields;
+	std::vector<enum_value_spec> values;
 	schema *element_type {nullptr};
 	validation_rule_spec validation;
 

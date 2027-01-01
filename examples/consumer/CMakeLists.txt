@@ -25,3 +25,12 @@ warp_generate_stubs(
     MODEL_HEADER users_types.hpp
     RESOURCE_HEADER users_resources.hpp)
 target_link_libraries(generated_server PRIVATE warp::warp_http)
+
+add_executable(orders ../codegen/orders_example.cpp)
+warp_generate_stubs(
+    TARGET orders
+    SPEC ../codegen/orders_api.yaml
+    OUTPUT_DIR generated
+    MODEL_HEADER orders_types.hpp
+    RESOURCE_HEADER orders_resources.hpp)
+target_link_libraries(orders PRIVATE warp::warp_json)

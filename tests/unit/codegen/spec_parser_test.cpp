@@ -145,6 +145,58 @@ endpoints:
 	EXPECT_EQ(response.body->reference, "User-List");
 }
 
+TEST(SpecParserTest, PreservesEnumWireValuesAndLocationsAcrossCopies) {
+	const auto spec = parse_api_spec(R"(schemas:
+  State:
+    type: enum
+    values:
+      - in-progress
+      - "Ready: #1" # comment
+      - 001
+endpoints:
+  - path: /
+)");
+	const auto copy = spec;
+	ASSERT_EQ(copy.schemas.size(), 1U);
+	const auto &state = copy.schemas.front();
+	EXPECT_EQ(state.kind, value_kind::enum_value);
+	ASSERT_EQ(state.values.size(), 3U);
+	EXPECT_EQ(state.values[0].wire_name, "in-progress");
+	EXPECT_EQ(state.values[1].wire_name, "Ready: #1");
+	EXPECT_EQ(state.values[1].span.line, 6U);
+	EXPECT_EQ(state.values[1].span.column, 9U);
+	EXPECT_EQ(state.values[2].wire_name, "001");
+}
+
+TEST(SpecParserTest, RequiresEnumValuesToBeABlockListOfScalars) {
+	const auto check = [](std::string schema, std::size_t line, const char *message) {
+		const auto error = capture_spec_diagnostic([&] {
+			static_cast<void>(parse_api_spec("schemas:\n  State:\n    " + schema + "\nendpoints:\n  - path: /"));
+		});
+		EXPECT_EQ(error.span.line, line);
+		EXPECT_NE(error.message.find(message), std::string::npos);
+	};
+	check("type: enum", 3, "missing required key 'values'");
+	check("type: enum\n    values: []", 4, "enum values must be a list");
+	check("type: enum\n    values:\n      - key: value", 5, "enum value must be a scalar");
+	check("type: enum\n    items: string", 4, "unknown key 'items'");
+	check("type: string\n    values:\n      - open", 4, "unknown key 'values'");
+}
+
+TEST(SpecParserTest, RejectsEnumParameters) {
+	const auto parameter = capture_spec_diagnostic([] {
+		static_cast<void>(parse_api_spec(R"(endpoints:
+  - path: /
+    request:
+      parameters:
+        - name: state
+          in: query
+          type: enum
+)"));
+	});
+	EXPECT_EQ(parameter.span.line, 7U);
+}
+
 TEST(SpecParserTest, RejectsConflictingSchemaDeclarations) {
 	const auto empty = capture_spec_diagnostic(
 	    [] { static_cast<void>(parse_api_spec("schemas:\n  '': string\nendpoints:\n  - path: /\n")); });
@@ -154,7 +206,7 @@ TEST(SpecParserTest, RejectsConflictingSchemaDeclarations) {
 	    [] { static_cast<void>(parse_api_spec("schemas:\n  User:\n    type: string\n    name: Other\n")); });
 	EXPECT_EQ(duplicate.code, "spec.duplicate_semantic_key");
 	EXPECT_EQ(duplicate.span.line, 4U);
-	for (const auto *key : {"type: object", "nullable: true", "min: 0", "name: Other"}) {
+	for (const auto *key : {"type: object", "nullable: true", "min: 0", "name: Other", "values:\n        - open"}) {
 		const auto error = capture_spec_diagnostic([&] {
 			static_cast<void>(
 			    parse_api_spec(std::string("endpoints:\n  - path: /\n    response:\n      $ref: User\n      ") + key));

@@ -2,7 +2,7 @@
 
 Warp includes a code generation pipeline that turns a constrained YAML API description into:
 
-- JSON request/response body structs
+- JSON request/response body structs and scoped enums
 - typed endpoint request envelopes
 - one abstract server interface per resource, with annotated route methods
 - `warp::http::endpoint` aliases for individual registration
@@ -191,6 +191,7 @@ Schema rules:
 - Primitive types: `string`, `int64`, `double`, `bool`
 - Object schemas use `type: object` with `fields:`
 - Array schemas use `type: array` with `items:`
+- [Generated enums](#generated-enums) use `type: enum` with a block list of string `values`
 - Request parameters must be primitive
 - Path parameters must be present in both the route path and the request parameter list
 - Validation rules are supported on request parameters and request JSON body fields:
@@ -255,6 +256,63 @@ Each expanded schema path can contain up to 64 nodes, counting references as
 well as the definitions they point to. This also bounds chains of flat aliases.
 Schema reuse shares the type. Each object field still owns its value. Repeating
 large nested objects in several fields can quickly multiply the size of a request.
+
+### Generated enums
+
+Use the [orders API](../examples/codegen/orders_api.yaml) as a starting point.
+Declare an enum under `schemas` to share its type. An inline enum gets a type
+based on its position, such as `order_priority` for the field below.
+
+```yaml
+schemas:
+  OrderState:
+    type: enum
+    values:
+      - in-progress
+      - shipped
+  Order:
+    type: object
+    fields:
+      - name: state
+        $ref: OrderState
+      - name: priority
+        type: enum
+        values:
+          - normal
+          - next-day
+      - name: history
+        type: array
+        items:
+          $ref: OrderState
+```
+
+The [generated declarations](../examples/codegen/generated/orders_types.hpp)
+use the same `order_state` for the current state, every history entry and
+the response body of `POST /orders/state`. The C++ identifiers use snake case.
+Keywords and enum names that conflict with the toolchain's `linux`, `unix`,
+`errno` or `math_errhandling` macros get a trailing underscore.
+The JSON strings preserve the original spelling and case.
+
+```cpp
+using generated_orders::order_state;
+auto state = boost::json::value_to<order_state>(boost::json::value("in-progress"));
+assert(state == order_state::in_progress);
+assert(boost::json::value_from(state) == "in-progress");
+```
+
+List each nonempty string once. Two strings that produce the same C++ identifier,
+such as `next-day` and `next_day`, are ambiguous and fail generation. An
+unrecognized JSON string or a non-string value fails conversion. HTTP binding
+returns 400 with `json_schema_mismatch` before the handler runs. Serialization
+also rejects invalid values created by casting an integer to the enum.
+Membership is checked during conversion. Call `warp::validate` separately for
+field constraints.
+
+Use `warp_generate_stubs` or `warp_codegen` for documents with enums.
+The embedded `warp::api` path creates aggregates and cannot declare the
+named enumerators. It diagnoses enum schemas at compile time. Existing embedded
+documents, handwritten models and primitive path, query and header parameters
+keep their current behavior.
 
 ## Ahead-of-time generation with the CLI
 

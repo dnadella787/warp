@@ -1,0 +1,46 @@
+cpp_namespace: generated_orders
+schemas:
+  OrderState:
+    type: enum
+    values:
+      - in-progress
+      - shipped
+  Order:
+    type: object
+    fields:
+      - name: state
+        $ref: OrderState
+      - name: priority
+        type: enum
+        values:
+          - normal
+          - next-day
+      - name: history
+        type: array
+        items:
+          $ref: OrderState
+name: orders
+endpoints:
+  - name: create
+    method: POST
+    path: /orders
+    request:
+      body:
+        $ref: Order
+    response:
+      status: 201
+      body:
+        $ref: Order
+  - name: echo
+    method: POST
+    path: /orders/state
+    request:
+      body:
+        type: enum
+        values:
+          - start
+          - ship
+    response:
+      status: 200
+      body:
+        $ref: OrderState

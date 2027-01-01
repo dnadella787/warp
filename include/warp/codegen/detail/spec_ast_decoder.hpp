@@ -272,8 +272,8 @@ constexpr schema parse_object_schema(const yaml_node &node, bool allow_schema_na
 	const auto &fields = expect_kind(required_key(node, "fields"), yaml_node::kind::list, "object schema fields");
 	for (const auto &field_node : fields.list_values) {
 		reject_unknown_keys(field_node,
-		                    {"name", "required", "type", "nullable", "fields", "items", "schema", "$ref", "min", "max",
-		                     "min_length", "max_length"},
+		                    {"name", "required", "type", "nullable", "fields", "items", "values", "schema", "$ref",
+		                     "min", "max", "min_length", "max_length"},
 		                    "schema field");
 		expect_kind(field_node, yaml_node::kind::map, "schema field");
 		const auto field_name = parse_string(required_key(field_node, "name"), "field name");
@@ -326,16 +326,17 @@ constexpr schema parse_schema(const yaml_node &node, bool allow_schema_name) {
 	if (type_name == "object") {
 		return parse_object_schema(node, allow_schema_name);
 	}
-	if (type_name == "array") {
+	if (type_name == "array" || type_name == "enum") {
+		const bool is_enum = type_name == "enum";
+		const std::string_view key = is_enum ? "values" : "items";
 		reject_unknown_keys(node,
 		                    allow_schema_name
-		                        ? std::initializer_list<std::string_view> {"type", "name", "nullable", "items", "min",
+		                        ? std::initializer_list<std::string_view> {"type", "name", "nullable", key, "min",
 		                                                                   "max", "min_length", "max_length"}
-		                        : std::initializer_list<std::string_view> {"name", "required", "type", "nullable",
-		                                                                   "items", "min", "max", "min_length",
-		                                                                   "max_length"},
-		                    "array schema");
-		schema parsed(value_kind::array_value);
+		                        : std::initializer_list<std::string_view> {"name", "required", "type", "nullable", key,
+		                                                                   "min", "max", "min_length", "max_length"},
+		                    is_enum ? "enum schema" : "array schema");
+		schema parsed(is_enum ? value_kind::enum_value : value_kind::array_value);
 		parsed.span = span_of(node);
 		parsed.validation = parse_validation_rules(node);
 		if (allow_schema_name) {
@@ -346,8 +347,15 @@ constexpr schema parse_schema(const yaml_node &node, bool allow_schema_name) {
 		if (const auto *nullable = find_key(node, "nullable")) {
 			parsed.nullable = parse_bool(*nullable, "schema nullable");
 		}
-		const auto &items = required_key(node, "items");
-		parsed.set_element(span_of(items), parse_schema(items));
+		const auto &items = required_key(node, key);
+		if (is_enum) {
+			expect_kind(items, yaml_node::kind::list, "enum values");
+			for (const auto &value : items.list_values) {
+				parsed.values.push_back({span_of(value), parse_string(value, "enum value")});
+			}
+		} else {
+			parsed.set_element(span_of(items), parse_schema(items));
+		}
 		return parsed;
 	}
 

@@ -133,6 +133,98 @@ endpoints:
 	EXPECT_EQ(endpoints[1].response.body_type->object_name, "other_user");
 }
 
+TEST(ApiModelTest, SharesNamedEnumsThroughAliasesAndNamesInlineEnumsByPosition) {
+	const auto model = build_api_model(parse_api_spec(R"(schemas:
+  Alias:
+    $ref: OrderState
+  OrderState:
+    type: enum
+    values:
+      - inProgress
+      - class
+      - 2-day
+  Order:
+    type: object
+    fields:
+      - name: state
+        $ref: Alias
+      - name: priority
+        type: enum
+        required: false
+        values:
+          - normal
+name: orders
+endpoints:
+  - name: echo
+    method: POST
+    path: /
+    request:
+      type: enum
+      values:
+        - normal
+    response:
+      $ref: OrderState
+  - name: list
+    path: /list
+    response:
+      type: array
+      items:
+        type: enum
+        values:
+          - normal
+)"));
+	ASSERT_EQ(model.enums.size(), 4U);
+	const auto &state = model.enums.front();
+	EXPECT_EQ(state.name, "order_state");
+	EXPECT_EQ(state.span.line, 4U);
+	ASSERT_EQ(state.values.size(), 3U);
+	EXPECT_EQ(state.values[0].wire_name, "inProgress");
+	EXPECT_EQ(state.values[0].member_name, "in_progress");
+	EXPECT_EQ(state.values[1].member_name, "class_");
+	EXPECT_EQ(state.values[2].member_name, "n_2_day");
+	const auto &fields = model.schemas.front().fields;
+	ASSERT_EQ(fields.size(), 2U);
+	EXPECT_EQ(fields[0].type.type, warp::codegen::value_kind::enum_value);
+	EXPECT_EQ(fields[0].type.object_name, state.name);
+	EXPECT_EQ(fields[1].type.object_name, "order_priority");
+	EXPECT_FALSE(fields[1].required);
+	const auto &endpoints = model.resources.front().endpoints;
+	ASSERT_TRUE(endpoints[0].request.body_type && endpoints[0].response.body_type);
+	EXPECT_EQ(endpoints[0].request.body_type->object_name, "orders_echo_request_body");
+	EXPECT_EQ(endpoints[0].response.body_type->object_name, state.name);
+	ASSERT_TRUE(endpoints[1].response.body_type && endpoints[1].response.body_type->element_type);
+	EXPECT_EQ(endpoints[1].response.body_type->element_type->object_name, "orders_list_response_body_item");
+}
+
+TEST(ApiModelTest, ReportsInvalidEnumValuesAtTheOffendingScalar) {
+	const auto check = [](std::string value, std::string_view code) {
+		const auto spec =
+		    parse_api_spec("schemas:\n  State:\n    type: enum\n    values:\n      - in-progress\n      - " + value +
+		                   "\nendpoints:\n  - path: /");
+		const auto error = capture_diagnostic([&] { static_cast<void>(build_api_model(spec)); });
+		EXPECT_EQ(error.code, code);
+		EXPECT_EQ(error.span.line, 6U);
+		EXPECT_EQ(error.span.column, 9U);
+	};
+	check("''", "model.invalid_enum_value");
+	check(std::string("a\0b", 3), "model.invalid_enum_value");
+	check("in-progress", "model.duplicate_enum_value");
+	check("in_progress", "model.symbol_collision");
+}
+
+TEST(ApiModelTest, RejectsValidationRulesAndTypeNameCollisionsOnEnums) {
+	const auto check = [](std::string suffix, std::string_view code) {
+		const auto spec = parse_api_spec("schemas:\n  OrderState:\n    type: enum\n    values:\n      - open\n" +
+		                                 suffix + "\nendpoints:\n  - path: /");
+		const auto error = capture_diagnostic([&] { static_cast<void>(build_api_model(spec)); });
+		EXPECT_EQ(error.code, code);
+		EXPECT_EQ(error.span.line, 6U);
+	};
+	check("    min_length: 1", "model.invalid_validation_rule");
+	check("  order-state:\n    type: object\n    fields:\n      - name: id\n        type: int64",
+	      "model.symbol_collision");
+}
+
 TEST(ApiModelTest, RejectsDuplicateSchemaNamesAfterUnquoting) {
 	const auto spec = parse_api_spec("schemas:\n  User: string\n  'User':\n    $ref: User\nendpoints:\n  - path: /\n");
 	const auto error = capture_diagnostic([&] { static_cast<void>(build_api_model(spec)); });

@@ -49,6 +49,25 @@ using validation_test_base_contract =
 using validation_test_contract =
     warp::http::validated_request_contract<validation_test_base_contract, validation_test_request_validator>;
 
+TEST(ResourceEmitterTest, RejectsEnumNameThatConflictsWithResourceInterface) {
+	const auto model = build_api_model(parse_api_spec(R"(
+schemas:
+  OrdersResource:
+    type: enum
+    values:
+      - open
+name: orders
+endpoints:
+  - name: list
+    path: /orders
+    response:
+      status: 200
+      body:
+        $ref: OrdersResource
+)"));
+	EXPECT_THROW((void)resource_emitter().emit_header(model), warp::codegen::diagnostic_error);
+}
+
 TEST(ResourceEmitterTest, EmitsContractsAndSharedOwnershipRouteAdapters) {
 	const auto spec = parse_api_spec(R"(
 resources:

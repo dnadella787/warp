@@ -50,6 +50,15 @@ warp_generate_stubs(
     RESOURCE_HEADER users_resources.hpp)
 target_link_libraries(users_resource_example PRIVATE warp_http)
 
+add_executable(orders_example codegen/orders_example.cpp)
+warp_generate_stubs(
+    TARGET orders_example
+    SPEC codegen/orders_api.yaml
+    OUTPUT_DIR generated
+    MODEL_HEADER orders_types.hpp
+    RESOURCE_HEADER orders_resources.hpp)
+target_link_libraries(orders_example PRIVATE warp_json)
+
 add_executable(embedded_users_example consumer/embedded_main.cpp codegen/embedded_users.cpp)
 target_include_directories(embedded_users_example PRIVATE codegen)
 target_link_libraries(embedded_users_example PRIVATE warp_json)

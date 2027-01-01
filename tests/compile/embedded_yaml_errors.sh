@@ -78,6 +78,19 @@ reject "line 3, column 13: [model.request_body_forbidden] request body is not al
 printf 'endpoints:\n  - path: /\n    response:\n      status: 204\n      body: string' > input.yaml
 reject "line 4, column 14: [model.status_body_forbidden] response status 204"
 cat > input.yaml <<'YAML'
+schemas:
+  State:
+    type: enum
+    values:
+      - open
+      - closed
+endpoints:
+  - path: /state
+    response:
+      $ref: State
+YAML
+reject "line 2, column 3: [model.embedded_enum] enum schemas require build-time generation"
+cat > input.yaml <<'YAML'
 endpoints:
   - name: one
     path: /a/{id}

@@ -25,3 +25,24 @@ and the optional `user` field in the response.
 ```json
 {"id":42,"active":true,"user":{"name":"Ada"}}
 ```
+
+# Update an order with generated enums
+
+Run the [orders example](orders_example.cpp) from the checkout root with the
+[Linux development service](../../docs/linux.md) running.
+
+```sh
+docker compose exec -T dev cmake --build /build/no-db --target orders_example
+docker compose exec -T dev /build/no-db/examples/orders_example
+```
+
+CMake generates the model from [orders_api.yaml](orders_api.yaml). The example
+reads a next-day order, records its previous state and marks it shipped.
+The JSON keeps the original wire spelling of `order_state::in_progress`.
+
+```json
+{"state":"shipped","priority":"next-day","history":["in-progress"]}
+```
+
+See the [generated types](generated/orders_types.hpp) and
+[enum rules](../../docs/codegen.md#generated-enums).

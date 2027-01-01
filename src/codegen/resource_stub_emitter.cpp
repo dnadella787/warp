@@ -240,6 +240,8 @@ std::string resource_stub_emitter::emit_header(const api_model &model,
 	std::unordered_map<std::string_view, source_span> schemas;
 	for (const auto &schema : model.schemas)
 		schemas.emplace(schema.name, schema.span);
+	for (const auto &schema : model.enums)
+		schemas.emplace(schema.name, schema.span);
 	auto check_name = [&](std::string_view name) {
 		if (const auto it = schemas.find(name); it != schemas.end())
 			detail::fail(it->second, "model.symbol_collision",

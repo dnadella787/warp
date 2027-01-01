@@ -49,6 +49,7 @@ consteval void define_models(std::meta::info aggregate_template, const codegen::
 					if (contract.schemas[i].name == std::string_view(leaf->object_name))
 						return objects[i];
 				break;
+			case enum_value:
 			case array_value:
 				break;
 			}

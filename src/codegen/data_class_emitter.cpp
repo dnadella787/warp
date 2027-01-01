@@ -26,9 +26,10 @@ std::string cpp_type(const schema_type &type, const std::string &cpp_namespace) 
 		return "double";
 	case schema_type::kind::bool_value:
 		return "bool";
+	case schema_type::kind::enum_value:
 	case schema_type::kind::object_value:
 		if (type.object_name.empty()) {
-			throw std::invalid_argument("object schema reference must include a type name");
+			throw std::invalid_argument("schema reference must include a type name");
 		}
 		// A member can have the same name as its schema, or hide a later field's type.
 		return "::" + cpp_namespace + "::" + type.object_name;
@@ -119,6 +120,18 @@ std::string data_class_emitter::emit_header(const api_model &model) const {
 	append_line(output);
 	append_line(output, "namespace " + model.cpp_namespace + " {");
 	append_line(output);
+
+	for (const auto &schema : model.enums) {
+		append_line(output, "enum class [[= warp::model{}]] " + schema.name + " {");
+		for (const auto &value : schema.values) {
+			auto line = "\t" + value.member_name;
+			if (value.member_name != value.wire_name)
+				line += " [[= warp::wire_name{" + cpp_string_literal(value.wire_name) + "}]]";
+			append_line(output, line + ",");
+		}
+		append_line(output, "};");
+		append_line(output);
+	}
 
 	// Normalization puts child schemas before the objects that use them.
 	for (const auto &schema : model.schemas) {

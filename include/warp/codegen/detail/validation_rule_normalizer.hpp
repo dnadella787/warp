@@ -96,10 +96,9 @@ constexpr validation_rules normalize_validation_rules(const validation_rule_spec
 		}
 		return output;
 	case value_kind::bool_value:
-		break;
 	case value_kind::object_value:
-		break;
 	case value_kind::array_value:
+	case value_kind::enum_value:
 		break;
 	}
 

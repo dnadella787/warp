@@ -62,6 +62,17 @@ struct object_schema_model {
 	std::vector<field_model> fields;
 };
 
+struct enum_value_model {
+	std::string wire_name;
+	std::string member_name;
+};
+
+struct enum_schema_model {
+	source_span span {};
+	std::string name;
+	std::vector<enum_value_model> values;
+};
+
 struct parameter_model {
 	source_span span {};
 	std::string source_name;
@@ -134,6 +145,7 @@ struct api_model {
 	std::string cpp_namespace;
 	std::vector<object_schema_model> schemas;
 	std::vector<resource_model> resources;
+	std::vector<enum_schema_model> enums;
 
 	[[nodiscard]] const object_schema_model *find_schema(std::string_view name) const;
 };

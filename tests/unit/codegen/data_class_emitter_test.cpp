@@ -96,6 +96,50 @@ resources:
 	EXPECT_EQ(substring_count(output, "struct [[= warp::model{}]] users_create_user_request_body_profile"), 1U);
 }
 
+TEST(DataClassEmitterTest, DeclaresSharedEnumsOnceBeforeUseAndPreservesWireNames) {
+	const auto spec = parse_api_spec(R"(
+cpp_namespace: generated_api
+schemas:
+  State:
+    type: enum
+    values:
+      - in-progress
+      - shipped
+      - linux
+      - unix
+name: orders
+endpoints:
+  - name: update
+    method: POST
+    path: /orders
+    request:
+      body:
+        type: object
+        fields:
+          - name: state
+            $ref: State
+          - name: history
+            type: array
+            items:
+              $ref: State
+    response:
+      status: 200
+      body:
+        $ref: State
+)");
+
+	const auto output = data_class_emitter().emit_header(build_api_model(spec));
+	const auto declaration = "enum class [[= warp::model{}]] state {";
+	EXPECT_EQ(substring_count(output, declaration), 1U);
+	EXPECT_LT(output.find(declaration), output.find("struct [[= warp::model{}]] orders_update_request_body"));
+	EXPECT_NE(output.find(R"(in_progress [[= warp::wire_name{"in-progress"}]],)"), std::string::npos);
+	EXPECT_NE(output.find(R"(linux_ [[= warp::wire_name{"linux"}]],)"), std::string::npos);
+	EXPECT_NE(output.find(R"(unix_ [[= warp::wire_name{"unix"}]],)"), std::string::npos);
+	EXPECT_NE(output.find("::generated_api::state state {};"), std::string::npos);
+	EXPECT_NE(output.find("std::vector<::generated_api::state> history {};"), std::string::npos);
+	EXPECT_NE(output.find("::generated_api::state body {};"), std::string::npos);
+}
+
 TEST(DataClassEmitterTest, OmitsBodyMembersWhenRequestOrResponseHasNoBody) {
 	const auto spec = parse_api_spec(R"(
 resources:

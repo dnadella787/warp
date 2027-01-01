@@ -160,6 +160,7 @@ set(warp_http_integration_test_sources
     integration/http_tls_integration_test.cpp
     integration/generated_api_integration_test.cpp
     integration/generated_interface_integration_test.cpp
+    integration/generated_orders_integration_test.cpp
     integration/typed_endpoint_integration_test.cpp
     integration/reflected_endpoint_integration_test.cpp
     integration/embedded_resource_integration_test.cpp
@@ -177,6 +178,12 @@ warp_generate_stubs(
     OUTPUT_DIR generated/interfaces
     MODEL_HEADER interface_types.hpp
     RESOURCE_HEADER interfaces.hpp)
+warp_generate_stubs(
+    TARGET warp_http_integration_tests
+    SPEC "${PROJECT_SOURCE_DIR}/examples/codegen/orders_api.yaml"
+    OUTPUT_DIR generated/orders
+    MODEL_HEADER orders_types.hpp
+    RESOURCE_HEADER orders_resources.hpp)
 add_dependencies(warp_http_integration_tests generated_users_api_headers)
 add_dependencies(warp_http_integration_tests generated_typed_endpoints_headers)
 add_dependencies(warp_http_integration_tests generated_query_routing_api_headers)

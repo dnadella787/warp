@@ -45,6 +45,7 @@ check_create_user() {
 }
 
 "$build/examples/users_validation_example"
+"$build/examples/orders_example"
 start_users_server "$build/examples/users_resource_example" 'health?name=Bob'
 stop_users_server
 
@@ -57,6 +58,7 @@ cmake -E copy_directory examples/consumer "$build/consumer-src"
 cmake -E make_directory "$build/codegen"
 cmake -E copy examples/helpers.cpp "$build/"
 cmake -E copy examples/codegen/{embedded_users.hpp,embedded_users.cpp,embedded_server.cpp,users_resource_example.cpp,users_api.yaml} "$build/codegen/"
+cmake -E copy examples/codegen/{orders_example.cpp,orders_api.yaml} "$build/codegen/"
 cmake -S "$build/consumer-src" -B "$build/consumer" -DCMAKE_PREFIX_PATH="$build/stage"
 cmake --build "$build/consumer" --verbose
 "$build/consumer/users"
@@ -71,7 +73,12 @@ fi
 # Rebuild only the generated server so the embedded binary still serves /health.
 sed -i 's|path: /health$|path: /ready|' "$build/codegen/users_api.yaml"
 cmake --build "$build/consumer" --target generated_server
-cmake -E rm "$build/codegen/users_api.yaml"
+cmake -E rm "$build/codegen/users_api.yaml" "$build/codegen/orders_api.yaml"
+orders=$("$build/consumer/orders")
+if [[ $orders != '{"state":"shipped","priority":"next-day","history":["in-progress"]}' ]]; then
+    echo "Unexpected generated order from the installed consumer: $orders" >&2
+    exit 1
+fi
 "$build/consumer/embedded_users"
 summary='{"id":42,"active":true}'
 verbose='{"id":42,"active":true,"user":{"name":"Ada"}}'

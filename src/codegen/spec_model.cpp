@@ -13,6 +13,7 @@ schema clone_schema(const schema &source) {
 	copy.name = source.name;
 	copy.reference = source.reference;
 	copy.reference_span = source.reference_span;
+	copy.values = source.values;
 	copy.validation = source.validation;
 
 	for (const auto &child : source.owned_children) {
