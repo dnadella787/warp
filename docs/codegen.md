@@ -305,6 +305,9 @@ such as `next-day` and `next_day`, are ambiguous and fail generation. An
 unrecognized JSON string or a non-string value fails conversion. HTTP binding
 returns 400 with `json_schema_mismatch` before the handler runs. Serialization
 also rejects invalid values created by casting an integer to the enum.
+The generator marks objects containing enums so arrays of those objects
+preserve the enum diagnostic. Errors omit the rejected text when it contains
+a null byte or exceeds 64 bytes.
 Membership is checked during conversion. Call `warp::validate` separately for
 field constraints.
 

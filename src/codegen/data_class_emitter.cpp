@@ -3,9 +3,11 @@
 #include "warp/codegen/detail/model.hpp"
 #include "codegen/cpp_literals.hpp"
 
+#include <algorithm>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <unordered_set>
 
 namespace warp::codegen {
 
@@ -42,6 +44,13 @@ std::string cpp_type(const schema_type &type, const std::string &cpp_namespace) 
 	throw std::invalid_argument("unsupported schema type");
 }
 
+const schema_type &leaf_type(const schema_type &type) {
+	auto leaf = &type;
+	while (leaf->element_type)
+		leaf = leaf->element_type.get();
+	return *leaf;
+}
+
 void emit_field(std::string &output, const std::string &cpp_namespace, const schema_type &type, const std::string &name,
                 bool required = true, std::optional<std::string_view> wire = {},
                 std::optional<parameter_location> location = {}) {
@@ -57,10 +66,7 @@ void emit_field(std::string &output, const std::string &cpp_namespace, const sch
 		annotate("wire_name{" + cpp_string_literal(*wire) + "}");
 
 	// Array constraints apply at the scalar leaf, just as in embedded models.
-	auto leaf = &type;
-	while (leaf->element_type)
-		leaf = leaf->element_type.get();
-	const auto &rules = leaf->validation;
+	const auto &rules = leaf_type(type).validation;
 	auto limit = [&](std::string rule, const auto &bound) {
 		if (bound)
 			annotate(rule + "{" + numeric_literal(*bound) + "}");
@@ -121,7 +127,9 @@ std::string data_class_emitter::emit_header(const api_model &model) const {
 	append_line(output, "namespace " + model.cpp_namespace + " {");
 	append_line(output);
 
+	std::unordered_set<std::string_view> enum_types;
 	for (const auto &schema : model.enums) {
+		enum_types.insert(schema.name);
 		append_line(output, "enum class [[= warp::model{}]] " + schema.name + " {");
 		for (const auto &value : schema.values) {
 			auto line = "\t" + value.member_name;
@@ -133,9 +141,15 @@ std::string data_class_emitter::emit_header(const api_model &model) const {
 		append_line(output);
 	}
 
-	// Normalization puts child schemas before the objects that use them.
+	// Child schemas come first, so each object needs only its direct dependencies.
 	for (const auto &schema : model.schemas) {
-		append_line(output, "struct [[= warp::model{}]] " + schema.name + " {");
+		const bool has_enum = !enum_types.empty() && std::ranges::any_of(schema.fields, [&](const auto &field) {
+			return enum_types.contains(leaf_type(field.type).object_name);
+		});
+		if (has_enum)
+			enum_types.insert(schema.name);
+		std::string annotations = has_enum ? "warp::model{}, = warp::codegen::enum_fields{}" : "warp::model{}";
+		append_line(output, "struct [[= " + annotations + "]] " + schema.name + " {");
 		for (const auto &field : schema.fields)
 			emit_field(output, model.cpp_namespace, field.type, field.member_name, field.required, field.json_name);
 		append_line(output, "};");

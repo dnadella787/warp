@@ -24,7 +24,7 @@ enum class[[= warp::model {}]] orders_echo_request_body {
 	ship,
 };
 
-struct[[= warp::model {}]] order {
+struct[[ = warp::model {}, = warp::codegen::enum_fields {} ]] order {
 	::generated_orders::order_state state {};
 	::generated_orders::order_priority priority {};
 	std::vector<::generated_orders::order_state> history {};

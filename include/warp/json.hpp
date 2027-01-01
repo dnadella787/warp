@@ -13,10 +13,23 @@
 #include <utility>
 #include <vector>
 
+namespace warp::codegen {
+// The generator marks objects that need throwing conversion through enclosing arrays.
+struct enum_fields {};
+} // namespace warp::codegen
+
 namespace warp::detail {
 
 template <typename T>
 concept reflected_enum = std::is_enum_v<T> && !std::meta::annotations_of_with_type(^^T, ^^model).empty();
+
+template <typename T>
+inline constexpr bool contains_enum =
+    reflected_enum<T> ||
+    (std::is_class_v<T> && !std::meta::annotations_of_with_type(^^T, ^^codegen::enum_fields).empty());
+
+template <typename T>
+inline constexpr bool contains_enum<std::vector<T>> = contains_enum<T>;
 
 template <reflected_enum T>
 inline constexpr auto enum_values = [] consteval {
@@ -50,7 +63,7 @@ T tag_invoke(value_to_tag<T>, const value &input) {
 			return item;
 	// HTTP binding can expose this diagnostic. Avoid echoing large inputs or splitting UTF-8.
 	auto message = "unknown " + std::string(type) + " value";
-	if (text->size() <= 64)
+	if (text->size() <= 64 && text->find('\0') == string::npos)
 		message += ": " + std::string(*text);
 	throw std::invalid_argument(message);
 }
@@ -67,7 +80,9 @@ void tag_invoke(value_from_tag, value &out, T input) {
 }
 
 // Boost's sequence conversion uses try_value_to, which discards the offending wire value.
-template <warp::detail::reflected_enum T>
+template <typename T>
+    requires warp::detail::contains_enum<T> &&
+             (!requires(const value &v) { tag_invoke(try_value_to_tag<std::vector<T>> {}, v); })
 std::vector<T> tag_invoke(value_to_tag<std::vector<T>>, const value &input) {
 	const auto &items = input.as_array();
 	std::vector<T> result;

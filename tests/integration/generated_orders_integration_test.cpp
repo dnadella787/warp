@@ -9,6 +9,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -38,6 +39,42 @@ TEST(GeneratedOrders, RejectsUndeclaredWireAndUnderlyingValues) {
 	EXPECT_THROW((void)boost::json::value_to<order_state>(boost::json::value("in_progress")), std::invalid_argument);
 	EXPECT_THROW((void)boost::json::value_to<order_state>(boost::json::value(0)), std::invalid_argument);
 	EXPECT_THROW((void)boost::json::value_from(static_cast<order_state>(42)), std::invalid_argument);
+}
+
+template <typename T>
+void expect_unknown_state(const char *json) {
+	try {
+		(void)boost::json::value_to<T>(boost::json::parse(json));
+		FAIL() << "accepted an unknown state";
+	} catch (const std::invalid_argument &error) {
+		EXPECT_TRUE(std::string_view(error.what()).contains("unknown order_state value: lost"));
+	}
+}
+
+TEST(GeneratedOrders, PreservesUnknownValueDiagnosticsThroughOuterArrays) {
+	expect_unknown_state<std::vector<api::order>>(R"([{"state":"lost","priority":"normal","history":[]}])");
+	expect_unknown_state<std::vector<std::vector<api::order_state>>>(R"([["lost"]])");
+}
+
+struct[[= warp::model {}]] handwritten_order {
+	api::order_state state;
+};
+
+struct order_context {
+	api::order_state state;
+};
+
+handwritten_order tag_invoke(boost::json::value_to_tag<handwritten_order>, const boost::json::value &,
+                             const order_context &context) {
+	return {context.state};
+}
+
+TEST(GeneratedOrders, PreservesHandwrittenArrayConversionContext) {
+	const auto input = boost::json::parse(R"([{"state":"in-progress"}])");
+	const auto orders =
+	    boost::json::value_to<std::vector<handwritten_order>>(input, order_context {api::order_state::shipped});
+	ASSERT_EQ(orders.size(), 1U);
+	EXPECT_EQ(orders.front().state, api::order_state::shipped);
 }
 
 struct orders final : api::orders_resource {
@@ -78,6 +115,10 @@ TEST(GeneratedOrders, ChecksEnumMembershipBeforeDispatch) {
 	const auto unknown = post("/orders/state", R"("SHIP")");
 	ASSERT_EQ(unknown.result(), status::bad_request);
 	EXPECT_TRUE(unknown.body().contains("unknown orders_echo_request_body value: SHIP"));
+	const auto nul = post("/orders/state", R"("ship\u0000x")");
+	ASSERT_EQ(nul.result(), status::bad_request);
+	EXPECT_TRUE(nul.body().contains("unknown orders_echo_request_body value"));
+	EXPECT_FALSE(nul.body().contains("value: ship"));
 	EXPECT_EQ(post("/orders/state", "1").result(), status::bad_request);
 	EXPECT_EQ(service->calls.load(), 0);
 

@@ -131,7 +131,10 @@ endpoints:
 	const auto output = data_class_emitter().emit_header(build_api_model(spec));
 	const auto declaration = "enum class [[= warp::model{}]] state {";
 	EXPECT_EQ(substring_count(output, declaration), 1U);
-	EXPECT_LT(output.find(declaration), output.find("struct [[= warp::model{}]] orders_update_request_body"));
+	const auto body =
+	    output.find("struct [[= warp::model{}, = warp::codegen::enum_fields{}]] orders_update_request_body");
+	ASSERT_NE(body, std::string::npos);
+	EXPECT_LT(output.find(declaration), body);
 	EXPECT_NE(output.find(R"(in_progress [[= warp::wire_name{"in-progress"}]],)"), std::string::npos);
 	EXPECT_NE(output.find(R"(linux_ [[= warp::wire_name{"linux"}]],)"), std::string::npos);
 	EXPECT_NE(output.find(R"(unix_ [[= warp::wire_name{"unix"}]],)"), std::string::npos);
