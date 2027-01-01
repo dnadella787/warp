@@ -241,8 +241,9 @@ target_link_libraries(users_server PRIVATE warp::warp_http)
 warp_generate_stubs(TARGET users_server SPEC users_api.yaml OUTPUT_DIR generated)
 ```
 
-Declare the application target first. CMake attaches both headers and the
-private include directory, and regenerates on changes to the YAML or CLI.
+Declare the application target first. CMake adds the generation dependency
+and private include directory, and regenerates on changes to the YAML or CLI.
+You can also call the helper from a subdirectory after declaring the target.
 Use distinct output paths when generating several documents. When the target
 does not yet exist, the helper still creates a standalone custom target for
 projects that explicitly manage dependencies and include directories.
@@ -262,7 +263,9 @@ For [users_api.yaml](../examples/codegen/users_api.yaml), the default output
 names are `generated_api_types.hpp` and `generated_api_resources.hpp`.
 Include the resource header and override every method in `generated_api::users_resource`.
 A missing method leaves the implementation abstract. Use `override` to catch an
-incorrect request type or return type at the declaration.
+incorrect request type or return type at the declaration. The generated header
+parenthesizes method names to prevent macro expansion. For an operation named
+`assert`, use the same spelling `Response (assert)(Request) override` in your service.
 
 ```cpp
 #include "generated_api_resources.hpp"

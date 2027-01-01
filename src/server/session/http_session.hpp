@@ -25,9 +25,9 @@ public:
 	using stream_t = typename Transport::stream_type;
 	using route_runtime_t = route_runtime<http_session>;
 
-	http_session(boost::asio::ip::tcp::socket &&socket, Transport transport, const route_runtime_t &routes,
-	             const interceptor_chain<request> &req_chain, const interceptor_chain<response> &resp_chain,
-	             log::logger logger);
+	http_session(boost::asio::ip::tcp::socket &&socket, Transport transport,
+	             std::shared_ptr<const route_runtime_t> routes, const interceptor_chain<request> &req_chain,
+	             const interceptor_chain<response> &resp_chain, log::logger logger);
 
 	void start();
 	void dispatch_sync_handler(std::size_t sequence, const http::sync_handler &handler, http::request req);
@@ -55,7 +55,9 @@ private:
 	[[no_unique_address]] Transport transport_;
 	stream_t stream_;
 	boost::beast::flat_buffer buffer_;
-	const route_runtime_t &routes_;
+	// Pending handlers keep the session alive while the I/O context unwinds
+	// their frames. Keep their service owners alive for the same interval.
+	std::shared_ptr<const route_runtime_t> routes_;
 	const interceptor_chain<request> &req_interceptor_chain_;
 	const interceptor_chain<response> &resp_interceptor_chain_;
 	log::logger logger_;

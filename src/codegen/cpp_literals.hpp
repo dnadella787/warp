@@ -56,6 +56,9 @@ std::string numeric_literal(T value) {
 	if constexpr (std::same_as<T, std::int64_t>) {
 		if (value == INT64_MIN)
 			return "INT64_MIN";
+	} else if constexpr (std::unsigned_integral<T>) {
+		if (value > INT64_MAX)
+			return std::to_string(value) + "ULL";
 	}
 	return std::to_string(value);
 }

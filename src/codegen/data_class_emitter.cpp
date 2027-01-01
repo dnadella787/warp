@@ -41,7 +41,7 @@ std::string cpp_type(const schema_type &type) {
 }
 
 void emit_field(std::string &output, const schema_type &type, const std::string &name, bool required = true,
-                std::string_view wire = {}, std::optional<parameter_location> location = {}) {
+                std::optional<std::string_view> wire = {}, std::optional<parameter_location> location = {}) {
 	std::string annotations;
 	auto annotate = [&](const std::string &value) {
 		if (!annotations.empty())
@@ -50,8 +50,8 @@ void emit_field(std::string &output, const schema_type &type, const std::string 
 	};
 	if (location)
 		annotate("codegen::parameter_location::" + std::string(to_string(*location)));
-	if (!wire.empty() && wire != name)
-		annotate("wire_name{" + cpp_string_literal(wire) + "}");
+	if (wire && *wire != name)
+		annotate("wire_name{" + cpp_string_literal(*wire) + "}");
 
 	// Array constraints apply at the scalar leaf, just as in embedded models.
 	auto leaf = &type;

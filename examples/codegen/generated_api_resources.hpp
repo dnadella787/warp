@@ -65,10 +65,10 @@ struct users_resource {
 	using WarpRoutes = warp::codegen::interface_routes<users_resource>;
 	virtual ~users_resource() = default;
 	[[= ::generated_api::users_create_user_endpoint_spec {}]] virtual warp::awaitable<
-	    ::generated_api::users_create_user_response>
-	    create_user(::generated_api::users_create_user_request request) = 0;
-	[[= ::generated_api::users_health_endpoint_spec {}]] virtual ::generated_api::users_health_response
-	    health(::generated_api::users_health_request request) = 0;
+	    ::generated_api::users_create_user_response>(create_user)(
+	    ::generated_api::users_create_user_request request) = 0;
+	[[= ::generated_api::users_health_endpoint_spec {}]] virtual ::generated_api::users_health_response(health)(
+	    ::generated_api::users_health_request request) = 0;
 };
 
 } // namespace generated_api

@@ -87,7 +87,11 @@ function(warp_generate_stubs)
         COMMENT "Generating warp API stubs from ${_warp_spec}")
 
     if (TARGET "${WARP_TARGET}")
-        target_sources("${WARP_TARGET}" PRIVATE "${_warp_model_output}" "${_warp_resource_output}")
+        # The target consuming a custom command's outputs must live in this directory.
+        # The application can live elsewhere and can consume more than one spec.
+        string(MD5 _warp_id "${_warp_model_output};${_warp_resource_output}")
+        add_custom_target(warp_headers_${_warp_id} DEPENDS "${_warp_model_output}" "${_warp_resource_output}")
+        add_dependencies("${WARP_TARGET}" warp_headers_${_warp_id})
         target_include_directories("${WARP_TARGET}" PRIVATE "${_warp_output_dir}")
     else ()
         add_custom_target("${WARP_TARGET}" DEPENDS "${_warp_model_output}" "${_warp_resource_output}")

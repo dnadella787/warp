@@ -11,9 +11,10 @@ namespace warp::server {
 
 template <warp_session_transport Transport>
 http_session<Transport>::http_session(boost::asio::ip::tcp::socket &&socket, Transport transport,
-                                      const route_runtime_t &routes, const interceptor_chain<request> &req_chain,
+                                      std::shared_ptr<const route_runtime_t> routes,
+                                      const interceptor_chain<request> &req_chain,
                                       const interceptor_chain<response> &resp_chain, log::logger logger)
-    : transport_(std::move(transport)), stream_(transport_.make_stream(std::move(socket))), routes_(routes),
+    : transport_(std::move(transport)), stream_(transport_.make_stream(std::move(socket))), routes_(std::move(routes)),
       req_interceptor_chain_(req_chain), resp_interceptor_chain_(resp_chain), logger_(std::move(logger)),
       read_signal_(stream_.get_executor()), write_signal_(stream_.get_executor()) {
 }
@@ -117,8 +118,8 @@ boost::asio::awaitable<void> http_session<Transport>::read_loop() {
 		if (!close_policy_.accepting_requests())
 			stop_reading_ = true;
 
-		if (const auto match = routes_.find(req)) {
-			routes_.dispatch(match->id, *this, sequence, std::move(req));
+		if (const auto match = routes_->find(req)) {
+			routes_->dispatch(match->id, *this, sequence, std::move(req));
 		} else {
 			if (req.target_error().has_value())
 				complete_request(sequence, http::response::bad_request(req.target_error().value().message));

@@ -261,3 +261,23 @@ operation. The virtual handler takes its input by value while the direct
 coroutine borrows it. The roughly 5% increase over R09 on successful
 suspended requests includes that difference and reflected validation.
 Invalid input skips the virtual call.
+
+### Shutdown ownership check
+
+The correction gives each session a shared reference to the listener's
+immutable route table. This keeps the registered service alive while Asio
+destroys a suspended handler. The [regression test](../tests/integration/generated_interface_integration_test.cpp)
+observes the service from a coroutine-local cleanup guard. The table has
+one shared allocation per listener. GDB measured plain session size increasing
+from 520 to 528 bytes and TLS from 888 to 896 bytes on Linux ARM64. Dispatch
+does not copy the reference per request.
+
+To isolate this change, we ran the same Debug users server with the DB-on
+library before and after switching from a server-owned to a shared route
+table. Each of five alternating pairs used fresh processes, redirected
+server stdout, and sent 3,000 sequential `GET /health?name=Bob` requests
+over one persistent loopback connection. All returned 204. Median server
+CPU (Linux `wait4`, including startup) went from 70.9 to 71.0 µs/request,
+peak RSS stayed at 22,212 KiB, mean round trip went from 100.3 to 100.4 µs
+and throughput went from 9,975 to 9,959 requests/s. This check covers
+connection reuse. It does not measure high connection churn.

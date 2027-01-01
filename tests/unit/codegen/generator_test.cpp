@@ -95,9 +95,9 @@ endpoints:
       status: 204
 )");
 	const auto &header = generated.resource_header;
-	EXPECT_NE(header.find("virtual ::generated::tasks_first_response first("), std::string::npos);
-	EXPECT_NE(header.find("virtual ::generated::tasks_second_response second("), std::string::npos);
-	EXPECT_NE(header.find("virtual warp::awaitable<::generated::tasks_third_response> third("), std::string::npos);
+	EXPECT_NE(header.find("virtual ::generated::tasks_first_response (first)("), std::string::npos);
+	EXPECT_NE(header.find("virtual ::generated::tasks_second_response (second)("), std::string::npos);
+	EXPECT_NE(header.find("virtual warp::awaitable<::generated::tasks_third_response> (third)("), std::string::npos);
 }
 
 TEST(ApiStubGeneratorTest, ReportsBadAsyncAndInterfaceNameCollision) {
@@ -111,6 +111,21 @@ TEST(ApiStubGeneratorTest, ReportsBadAsyncAndInterfaceNameCollision) {
 	}
 	EXPECT_THROW((void)api_stub_generator().generate_from_yaml(
 	                 "name: users\nendpoints:\n  - name: users_resource\n    path: /bad"),
+	             warp::codegen::diagnostic_error);
+}
+
+TEST(ApiStubGeneratorTest, RejectsSchemaNamedAfterInterface) {
+	EXPECT_THROW((void)api_stub_generator().generate_from_yaml(R"(
+name: users
+endpoints:
+  - path: /users
+    response:
+      type: object
+      name: users_resource
+      fields:
+        - name: id
+          type: int64
+)"),
 	             warp::codegen::diagnostic_error);
 }
 

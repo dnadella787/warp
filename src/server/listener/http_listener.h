@@ -6,6 +6,7 @@
 
 #include <memory>
 #include <string>
+#include <vector>
 
 #include <boost/asio/awaitable.hpp>
 #include <boost/asio/ip/tcp.hpp>
@@ -28,7 +29,8 @@ public:
 	using route_runtime_t = route_runtime<http_session<Transport>>;
 
 	http_listener(boost::asio::io_context &ioc, transport_provider<Transport> transport_provider,
-	              const route_runtime_t &routes, const interceptor_chain<http::request> &req_interceptor_chain,
+	              std::vector<detail::route_definition> routes,
+	              const interceptor_chain<http::request> &req_interceptor_chain,
 	              const interceptor_chain<http::response> &resp_interceptor_chain, const std::string &address,
 	              unsigned short port, log::logger logger);
 
@@ -40,7 +42,7 @@ private:
 	boost::asio::io_context &ioc_;
 	boost::asio::ip::tcp::acceptor acceptor_;
 	[[no_unique_address]] transport_provider<Transport> transport_provider_;
-	const route_runtime_t &routes_;
+	std::shared_ptr<const route_runtime_t> routes_;
 	const interceptor_chain<http::request> &req_interceptor_chain_;
 	const interceptor_chain<http::response> &resp_interceptor_chain_;
 	log::logger logger_;

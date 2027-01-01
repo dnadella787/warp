@@ -1,5 +1,6 @@
 #include "resource_stub_emitter.hpp"
 #include "codegen/cpp_literals.hpp"
+#include "warp/codegen/detail/model_diagnostics.hpp"
 
 #include <optional>
 #include <stdexcept>
@@ -203,15 +204,22 @@ void emit_resource_routes(std::string &output, const api_model &model, const res
 	append_line(output);
 
 	const auto &name = resource.interface_name;
+	// Only generated interfaces introduce this type and its constructor name.
+	if (const auto *schema = model.find_schema(name))
+		detail::fail(schema->span, "model.symbol_collision", "schema conflicts with resource interface '" + name + "'");
 	append_line(output, "struct " + name + " {");
 	append_line(output, "    using WarpRoutes = warp::codegen::interface_routes<" + name + ">;");
 	append_line(output, "    virtual ~" + name + "() = default;");
 	for (const auto &endpoint : resource.endpoints) {
+		if (endpoint.handler_name == name)
+			detail::fail(endpoint.name_span, "model.symbol_collision",
+			             "handler conflicts with resource interface '" + name + "'");
 		auto result = "::" + response_type_name(model, endpoint);
 		if (endpoint.async)
 			result = "warp::awaitable<" + result + ">";
 		append_line(output, "    [[= ::" + model.cpp_namespace + "::" + endpoint.endpoint_spec_name + "{}]]");
-		append_line(output, "    virtual " + result + " " + endpoint.handler_name +
+		// A function-like macro such as assert must not expand in the declaration.
+		append_line(output, "    virtual " + result + " (" + endpoint.handler_name + ")" +
 		                        "(::" + request_type_name(model, endpoint) + " request) = 0;");
 	}
 	append_line(output, "};");

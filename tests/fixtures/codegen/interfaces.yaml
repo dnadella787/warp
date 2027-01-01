@@ -22,3 +22,11 @@ resources:
         path: /admin/ready
         response:
           status: 204
+      - name: assert
+        path: /admin/assert
+        response:
+          type: object
+          fields:
+            - name: ""
+              type: string
+              max_length: 18446744073709551615

@@ -21,6 +21,22 @@ constexpr unsigned char overloaded[] = {
 #embed "../../fixtures/codegen/overloaded_handler_api.yaml"
 };
 
+// Embedded APIs never declare an interface, so its name stays available.
+constexpr unsigned char names[] = R"(
+name: users
+endpoints:
+  - name: users_resource
+    path: /users
+    response:
+      type: object
+      name: users_resource
+      fields:
+        - name: id
+          type: int64
+)";
+using named_response = warp::api<names, sizeof(names) - 1>::response<"users_resource">;
+static_assert(std::same_as<decltype(named_response::body.id), std::int64_t>);
+
 using users = embedded_users::api;
 using request = users::request<"create_user">;
 using response = users::response<"create_user">;

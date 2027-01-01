@@ -19,7 +19,7 @@ the server has moved or do nothing after the implementation is gone.
 
 The implementation builds a transport-specific [route runtime](../src/server/router/route_runtime.hpp)
 with an immutable registry and prebound handler table. The [listener](../src/server/listener/http_listener.cpp)
-and sessions borrow that runtime. The listener owns one TCP acceptor and starts
+and sessions share ownership of that runtime. The listener owns one TCP acceptor and starts
 `accept_loop()` with `boost::asio::co_spawn`.
 
 - the acceptor is created on `boost::asio::make_strand(io_context)`
@@ -95,6 +95,9 @@ At registration, [server_builder](../include/warp/server/server_builder.hpp) ada
 [endpoints](../include/warp/http/endpoint.hpp) to the existing raw `route<RouteSpec>()` overload. The route
 table stores the same `sync_handler` or `async_handler` used by raw HTTP routes. A service registration binds
 the shared owner once. Concurrent connections can invoke that same service, so synchronize mutable shared state.
+Each connection holds one shared reference to the immutable route table. A suspended handler retains
+the session, so services survive cleanup of pending coroutine frames during shutdown. Dispatch borrows
+the table without per-request reference counting. Applications coordinate shutdown of their own pools.
 
 After routing and request interceptors, the input contract parses the request and runs any validator once.
 A failure skips the user handler. On success, the binder moves the typed request into the call. The return

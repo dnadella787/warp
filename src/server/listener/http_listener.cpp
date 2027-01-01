@@ -12,12 +12,13 @@ namespace warp::server {
 
 template <warp_session_transport Transport>
 http_listener<Transport>::http_listener(boost::asio::io_context &ioc, transport_provider<Transport> transport_provider,
-                                        const route_runtime_t &routes,
+                                        std::vector<detail::route_definition> routes,
                                         const interceptor_chain<http::request> &req_interceptor_chain,
                                         const interceptor_chain<http::response> &resp_interceptor_chain,
                                         const std::string &address, const unsigned short port, log::logger logger)
     : ioc_(ioc), acceptor_(boost::asio::make_strand(ioc)), transport_provider_(std::move(transport_provider)),
-      routes_(routes), req_interceptor_chain_(req_interceptor_chain), resp_interceptor_chain_(resp_interceptor_chain),
+      routes_(std::make_shared<const route_runtime_t>(std::move(routes))),
+      req_interceptor_chain_(req_interceptor_chain), resp_interceptor_chain_(resp_interceptor_chain),
       logger_(std::move(logger)) {
 	auto const addr = boost::asio::ip::make_address(address);
 	auto const endpoint = boost::asio::ip::tcp::endpoint {addr, port};
