@@ -2,10 +2,6 @@
 
 namespace warp::codegen {
 
-bool validation_rules::empty() const noexcept {
-	return !min.has_value() && !max.has_value() && !min_length.has_value() && !max_length.has_value();
-}
-
 const object_schema_model *api_model::find_schema(std::string_view name) const {
 	for (const auto &schema : schemas) {
 		if (schema.name == name) {

@@ -53,6 +53,10 @@ inline std::string cpp_string_literal(std::string_view value) {
 
 template <std::integral T>
 std::string numeric_literal(T value) {
+	if constexpr (std::same_as<T, std::int64_t>) {
+		if (value == INT64_MIN)
+			return "INT64_MIN";
+	}
 	return std::to_string(value);
 }
 

@@ -3,6 +3,7 @@ resources:
   - name: users
     endpoints:
       - name: create_user
+        async: true
         method: POST
         path: /users/{user_id}
         request:

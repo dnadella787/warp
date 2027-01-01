@@ -66,28 +66,6 @@ std::string handler_selector_name(const endpoint_model &endpoint) {
 	return endpoint.request.name + "_handler_selector";
 }
 
-std::string request_validator_name(const endpoint_model &endpoint) {
-	return endpoint.request.name + "_validator";
-}
-
-bool schema_type_has_validation(const api_model &model, const schema_type &type) {
-	if (type.element_type) {
-		return schema_type_has_validation(model, *type.element_type);
-	}
-	if (type.type == schema_type::kind::object_value) {
-		const auto *schema = model.find_schema(type.object_name);
-		if (!schema) {
-			throw std::invalid_argument("unknown object schema: " + type.object_name);
-		}
-		for (const auto &field : schema->fields) {
-			if (!field.type.validation.empty() || schema_type_has_validation(model, field.type)) {
-				return true;
-			}
-		}
-	}
-	return false;
-}
-
 [[nodiscard]] std::optional<warp::http::compiled_query_constraint>
 find_query_constraint(const query_route_model &query_route, std::string_view name) {
 	for (const auto constraint : query_route.constraints) {
@@ -164,96 +142,6 @@ void emit_query_route_spec_aliases(std::string &output, const resource_model &re
 	}
 }
 
-std::string binding_expression(const std::string &request_type, const parameter_model &parameter) {
-	return "warp::http::" + std::string(to_string(parameter.location)) + "_field_binding<&" + request_type +
-	       "::" + parameter.member_name + ", " + cpp_string_literal(parameter.source_name) + ">";
-}
-
-void emit_request_parameter_validation(std::string &output, const parameter_model &parameter) {
-	const auto &rules = parameter.type.validation;
-	if (rules.empty()) {
-		return;
-	}
-
-	const auto location = parameter.location == parameter_location::path    ? "path parameter"
-	                      : parameter.location == parameter_location::query ? "query parameter"
-	                                                                        : "header";
-	const auto member = "value." + parameter.member_name;
-	const std::string indent = parameter.required ? "        " : "            ";
-	if (!parameter.required) {
-		append_line(output, "        if (" + member + ") {");
-	}
-	const auto arguments = cpp_string_literal(location) + ", " + cpp_string_literal(parameter.source_name) + ", " +
-	                       (parameter.required ? member : "*" + member) + ", ";
-	auto emit = [&](std::string_view check, const auto &limit) {
-		if (limit) {
-			append_line(output, indent + "if (auto error = warp::http::validate_" + std::string(check) + "(" +
-			                        arguments + numeric_literal(*limit) + ")) {");
-			append_line(output, indent + "    return error;");
-			append_line(output, indent + "}");
-		}
-	};
-	emit("min_length", rules.min_length);
-	emit("max_length", rules.max_length);
-	emit("min_value", rules.min);
-	emit("max_value", rules.max);
-	if (!parameter.required) {
-		append_line(output, "        }");
-	}
-}
-
-bool endpoint_has_request_validation(const api_model &model, const endpoint_model &endpoint) {
-	for (const auto &parameter : endpoint.request.parameters) {
-		if (!parameter.type.validation.empty()) {
-			return true;
-		}
-	}
-
-	return endpoint.request.body_type && schema_type_has_validation(model, *endpoint.request.body_type);
-}
-
-void emit_request_validator(std::string &output, const api_model &model, const endpoint_model &endpoint) {
-	const auto request_type = request_type_name(model, endpoint);
-	append_line(output, "struct " + request_validator_name(endpoint) + " {");
-	append_line(output, "    using request_type = " + request_type + ";");
-	append_line(output);
-	append_line(output, "    static std::optional<warp::http::binding_error> validate(const request_type &value) {");
-	for (const auto &parameter : endpoint.request.parameters) {
-		emit_request_parameter_validation(output, parameter);
-	}
-	if (endpoint.request.body_type && schema_type_has_validation(model, *endpoint.request.body_type)) {
-		append_line(output, "        if (auto error = warp::validate(value.body)) {");
-		append_line(output, "            return warp::http::json_binding_error(*error);");
-		append_line(output, "        }");
-	}
-	append_line(output, "        return std::nullopt;");
-	append_line(output, "    }");
-	append_line(output, "};");
-	append_line(output);
-}
-
-void emit_request_contract(std::string &output, const api_model &model, const endpoint_model &endpoint) {
-	const auto request_type = request_type_name(model, endpoint);
-	const auto validated = endpoint_has_request_validation(model, endpoint);
-	output += "using " + endpoint.request_contract_name + " = ";
-	if (validated) {
-		append_line(output, "warp::http::validated_request_contract<");
-		output += "    ";
-	}
-	output += "warp::http::request_fields<" + request_type;
-	for (const auto &parameter : endpoint.request.parameters) {
-		output += ",\n        " + binding_expression(request_type, parameter);
-	}
-	if (endpoint.request.body_type) {
-		output += ",\n        warp::http::json_body_field_binding<&" + request_type + "::body>";
-	}
-	if (validated) {
-		output += ">,\n    " + qualified_generated_detail_name(model, request_validator_name(endpoint));
-	}
-	append_line(output, ">;");
-	append_line(output);
-}
-
 void emit_handler_selector(std::string &output, const endpoint_model &endpoint) {
 	append_line(output, "struct " + handler_selector_name(endpoint) + " {");
 	append_line(output, "    template <typename Signature, typename Service>");
@@ -300,7 +188,8 @@ void emit_resource_routes(std::string &output, const api_model &model, const res
 	}
 
 	for (const auto &endpoint : resource.endpoints) {
-		emit_request_contract(output, model, endpoint);
+		append_line(output, "using " + endpoint.request_contract_name + " = warp::http::reflected_request<" +
+		                        request_type_name(model, endpoint) + ">;");
 		emit_endpoint_alias(output, model, endpoint);
 	}
 
@@ -311,6 +200,21 @@ void emit_resource_routes(std::string &output, const api_model &model, const res
 		append_line(output, "    , " + endpoint_alias_name(endpoint) + "<Service>");
 	}
 	append_line(output, ">;");
+	append_line(output);
+
+	const auto &name = resource.interface_name;
+	append_line(output, "struct " + name + " {");
+	append_line(output, "    using WarpRoutes = warp::codegen::interface_routes<" + name + ">;");
+	append_line(output, "    virtual ~" + name + "() = default;");
+	for (const auto &endpoint : resource.endpoints) {
+		auto result = "::" + response_type_name(model, endpoint);
+		if (endpoint.async)
+			result = "warp::awaitable<" + result + ">";
+		append_line(output, "    [[= ::" + model.cpp_namespace + "::" + endpoint.endpoint_spec_name + "{}]]");
+		append_line(output, "    virtual " + result + " " + endpoint.handler_name +
+		                        "(::" + request_type_name(model, endpoint) + " request) = 0;");
+	}
+	append_line(output, "};");
 	append_line(output);
 }
 
@@ -340,9 +244,6 @@ std::string resource_stub_emitter::emit_header(const api_model &model,
 
 	for (const auto &resource : model.resources) {
 		for (const auto &endpoint : resource.endpoints) {
-			if (endpoint_has_request_validation(model, endpoint)) {
-				emit_request_validator(output, model, endpoint);
-			}
 			emit_handler_selector(output, endpoint);
 			append_line(output);
 		}

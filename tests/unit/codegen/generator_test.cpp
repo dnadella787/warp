@@ -49,39 +49,19 @@ resources:
 	    yaml, {.namespace_name = "generated_api", .model_header_name = "models.hpp"});
 
 	EXPECT_NE(generated.model_header.find("namespace generated_api {"), std::string::npos);
-	EXPECT_NE(generated.model_header.find("struct users_create_user_request {"), std::string::npos);
-	EXPECT_NE(generated.model_header.find("#include \"warp/codegen/json_object_contract.hpp\""), std::string::npos);
-	EXPECT_NE(generated.model_header.find("struct json_object_contract<generated_api::users_create_user_request_body>"),
-	          std::string::npos);
-	EXPECT_NE(generated.model_header.find("&generated_api::users_create_user_request_body::name"), std::string::npos);
+	EXPECT_NE(generated.model_header.find("struct [[= warp::model{}]] users_create_user_request {"), std::string::npos);
+	EXPECT_NE(generated.model_header.find("warp::min_length{3}"), std::string::npos);
+	EXPECT_NE(generated.model_header.find("warp::codegen::parameter_location::header"), std::string::npos);
+	EXPECT_NE(generated.model_header.find("warp::wire_name{\"x-trace-id\"}"), std::string::npos);
 	EXPECT_EQ(generated.model_header.find("class Builder {"), std::string::npos);
 	EXPECT_EQ(generated.model_header.find("set_user_id("), std::string::npos);
 	EXPECT_NE(generated.resource_header.find("#include \"models.hpp\""), std::string::npos);
 	EXPECT_NE(generated.resource_header.find("using users_api_routes = warp::codegen::generated_resource<"),
 	          std::string::npos);
 	EXPECT_NE(generated.resource_header.find("namespace generated_api::codegen_detail {"), std::string::npos);
-	EXPECT_NE(generated.resource_header.find(
-	              "using users_create_user_request_contract = warp::http::validated_request_contract<"),
+	EXPECT_NE(generated.resource_header.find("warp::http::reflected_request<generated_api::users_create_user_request>"),
 	          std::string::npos);
-	EXPECT_NE(generated.model_header.find("json_field_validation<std::string>{.min_length = 3}"), std::string::npos);
-	const auto validation = generated.resource_header.find("warp::validate(value.body)");
-	ASSERT_NE(validation, std::string::npos);
-	EXPECT_EQ(generated.resource_header.find("warp::validate(value.body)", validation + 1), std::string::npos);
-	EXPECT_EQ(generated.resource_header.find("struct users_create_user_request_body_validator"), std::string::npos);
-	EXPECT_NE(generated.resource_header.find(
-	              "warp::http::json_response_contract<generated_api::users_create_user_response>>;"),
-	          std::string::npos);
-	EXPECT_NE(generated.resource_header.find(
-	              "warp::http::path_field_binding<&generated_api::users_create_user_request::user_id, "
-	              "\"user_id\">"),
-	          std::string::npos);
-	EXPECT_NE(generated.resource_header.find(
-	              "warp::http::header_field_binding<&generated_api::users_create_user_request::x_trace_id, "
-	              "\"x-trace-id\">"),
-	          std::string::npos);
-	EXPECT_NE(generated.resource_header.find(
-	              "warp::http::json_body_field_binding<&generated_api::users_create_user_request::body>"),
-	          std::string::npos);
+	EXPECT_EQ(generated.resource_header.find("_validator"), std::string::npos);
 	EXPECT_NE(generated.resource_header.find("using users_create_user_endpoint_spec = warp::http::endpoint<"),
 	          std::string::npos);
 	EXPECT_NE(generated.resource_header.find("Service, users_create_user_endpoint_spec,"), std::string::npos);
@@ -97,6 +77,41 @@ resources:
 	    std::string::npos);
 	EXPECT_EQ(generated.model_header, generated_again.model_header);
 	EXPECT_EQ(generated.resource_header, generated_again.resource_header);
+}
+
+TEST(ApiStubGeneratorTest, ChoosesExecutionPerOperationIncludingEmptyResponses) {
+	const auto generated = api_stub_generator().generate_from_yaml(R"(
+name: tasks
+endpoints:
+  - name: first
+    path: /first
+  - name: second
+    path: /second
+    async: false
+  - name: third
+    path: /third
+    async: true
+    response:
+      status: 204
+)");
+	const auto &header = generated.resource_header;
+	EXPECT_NE(header.find("virtual ::generated::tasks_first_response first("), std::string::npos);
+	EXPECT_NE(header.find("virtual ::generated::tasks_second_response second("), std::string::npos);
+	EXPECT_NE(header.find("virtual warp::awaitable<::generated::tasks_third_response> third("), std::string::npos);
+}
+
+TEST(ApiStubGeneratorTest, ReportsBadAsyncAndInterfaceNameCollision) {
+	try {
+		(void)api_stub_generator().generate_from_yaml("endpoints:\n  - path: /bad\n    async: later");
+		FAIL() << "accepted invalid async value";
+	} catch (const warp::codegen::spec_error &error) {
+		EXPECT_EQ(error.line(), 3);
+		EXPECT_EQ(error.column(), 11);
+		EXPECT_NE(error.item().message.find("async"), std::string::npos);
+	}
+	EXPECT_THROW((void)api_stub_generator().generate_from_yaml(
+	                 "name: users\nendpoints:\n  - name: users_resource\n    path: /bad"),
+	             warp::codegen::diagnostic_error);
 }
 
 TEST(ApiStubGeneratorTest, RejectsNamespaceOverrideMismatchForModels) {

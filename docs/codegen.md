@@ -4,7 +4,7 @@ Warp includes a code generation pipeline that turns a constrained YAML API descr
 
 - JSON request/response body structs
 - typed endpoint request envelopes
-- generated route-registration adapters grouped by resource
+- one abstract server interface per resource, with annotated route methods
 - `warp::http::endpoint` aliases for individual registration
 
 ## Creating types from embedded YAML
@@ -131,6 +131,7 @@ resources:
   - name: users
     endpoints:
       - name: create_user
+        async: true
         method: POST
         path: /users/{user_id}
         request:
@@ -228,26 +229,23 @@ The package exposes a `warp_generate_stubs(...)` CMake function. It is available
 - automatically after `add_subdirectory(...)` on the warp source tree
 - after `find_package(warp CONFIG REQUIRED)` from an installed package
 
-Example:
+Use the [Linux C++26 toolchain](linux.md) for both the generator and the application.
+Ship the YAML alongside the application sources. The installed package supplies
+the CLI and CMake helper. The executable needs neither the CLI nor the YAML at
+runtime. For a runnable project see the [installed consumer](../examples/consumer/CMakeLists.txt).
 
 ```cmake
 find_package(warp CONFIG REQUIRED)
-
-warp_generate_stubs(
-    TARGET users_api_codegen
-    SPEC ${CMAKE_CURRENT_SOURCE_DIR}/users_api.yaml
-    OUTPUT_DIR ${CMAKE_CURRENT_BINARY_DIR}/generated
-    MODEL_HEADER users_api_types.hpp
-    RESOURCE_HEADER users_api_resources.hpp
-    OUT_MODEL_HEADER USERS_API_TYPES
-    OUT_RESOURCE_HEADER USERS_API_RESOURCES
-)
-
 add_executable(users_server server.cpp)
-add_dependencies(users_server users_api_codegen)
-target_include_directories(users_server PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
 target_link_libraries(users_server PRIVATE warp::warp_http)
+warp_generate_stubs(TARGET users_server SPEC users_api.yaml OUTPUT_DIR generated)
 ```
+
+Declare the application target first. CMake attaches both headers and the
+private include directory, and regenerates on changes to the YAML or CLI.
+Use distinct output paths when generating several documents. When the target
+does not yet exist, the helper still creates a standalone custom target for
+projects that explicitly manage dependencies and include directories.
 
 `warp_generate_stubs(...)` supports:
 
@@ -257,6 +255,64 @@ target_link_libraries(users_server PRIVATE warp::warp_http)
 - optional extra dependencies: `DEPENDS`
 
 Use this path when the generated headers should live in the build tree and stay in sync with the YAML spec automatically.
+
+## Migrate to a generated server interface
+
+For [users_api.yaml](../examples/codegen/users_api.yaml), the default output
+names are `generated_api_types.hpp` and `generated_api_resources.hpp`.
+Include the resource header and override every method in `generated_api::users_resource`.
+A missing method leaves the implementation abstract. Use `override` to catch an
+incorrect request type or return type at the declaration.
+
+```cpp
+#include "generated_api_resources.hpp"
+#include <boost/asio/post.hpp>
+#include <boost/asio/use_awaitable.hpp>
+#include <memory>
+
+namespace api = generated_api;
+
+struct users_service final : api::users_resource {
+    warp::awaitable<api::users_create_user_response>
+    create_user(api::users_create_user_request request) override {
+        co_await boost::asio::post(boost::asio::use_awaitable);
+        co_return api::users_create_user_response{.body = {.id = 42, .active = !request.body.name.empty()}};
+    }
+
+    api::users_health_response health(api::users_health_request) override { return {}; }
+};
+
+int main() {
+    auto server = warp::server::server_builder()
+                      .register_resource(std::make_shared<users_service>())
+                      .build();
+    server.run();
+}
+```
+
+Each operation takes its generated request by value. Omit `async` or set
+`async: false` for an inline method returning the generated response, including
+an empty response for 204. Set `async: true` for `warp::awaitable<Response>`.
+The example posts a continuation to demonstrate suspension. Applications own
+any pool used for blocking work. A coroutine can still block the HTTP worker.
+
+Warp reflects the interface's endpoint annotations during compilation. At
+registration, the builder retains a shared owner and binds the virtual members.
+Register one implementation for each resource. A null owner is rejected. The
+handler can use its request and service state across suspension. JSON conversion
+and validation use the same field annotations as handwritten models. A failed
+constraint skips the handler and returns 400, including a direct scalar body
+outside its declared range. Standalone JSON conversion checks structure only.
+
+Regenerate both headers together. The generated model names, endpoint aliases,
+individual `route<Endpoint>` registration and `users_api_routes<Service>`
+adapters remain available. Keep those adapters for existing overloaded or
+mixed-result handlers. When adopting the interface, match its exact return
+type and replace the adapter registration with the owner as above. Register a
+route only once. Handwritten models and `register_resource<api>` with embedded
+YAML keep their existing handler rules. The `async` setting selects the generated
+virtual signature. Embedded registration still discovers the actual return type.
+See the [comparison](api-parity.md) for costs and compiler limits.
 
 ## Programmatic generation
 
@@ -407,7 +463,7 @@ owner throws `std::invalid_argument` during registration. The usual
 ```
 
 The model header contains request and response types and JSON field metadata. The resource header
-contains request contracts, validators, endpoint aliases and service method selectors. For example,
+contains reflected request contracts, endpoint aliases, resource interfaces and service method selectors. For example,
 the SDK emits this public alias inside `generated_items`.
 
 ```cpp
@@ -477,7 +533,7 @@ builder.route<create_item>([store](create_item::request_type req)
 });
 ```
 
-### Register a complete resource
+### Keep an existing resource adapter
 
 Generated resources select methods by the YAML endpoint names. For the items example, name the
 methods `create` and `health`. The generated selector checks the request and return types, const and
@@ -489,8 +545,7 @@ generated_items::items_api_routes routes(service);
 builder.register_resource(routes);
 ```
 
-The generated adapter resolves each member at compile time and calls the same typed `route` overload
-used in [users_resource_example.cpp](../examples/codegen/users_resource_example.cpp).
+The existing adapter resolves each member at compile time. The [users example](../examples/codegen/users_resource_example.cpp) shows direct registration through a generated interface.
 Both registration forms retain the service for the lifetime of the routes.
 
 ## Validate models independently
@@ -565,8 +620,7 @@ covers request lifetime and execution.
 
 ## Updating generated headers
 
-Regenerate both headers together when upgrading. Older headers that use the removed codegen
-adapters need the current generator. Existing YAML and service method signatures work unchanged.
+Regenerate both headers together when upgrading. See [interface migration](#migrate-to-a-generated-server-interface) for signature changes.
 Use the endpoint alias's `request_contract_type` and `response_contract_type` for direct access to its
 contracts. When switching a resource to individual routes, remove its bulk registration to avoid
 registering the same route twice.

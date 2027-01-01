@@ -1,6 +1,6 @@
 # Warp implementation roadmap
 
-**Start with the [C++26 and embedded YAML roadmap](cpp26-roadmap.md)** ([tracker #54](https://github.com/dnadella787/warp/issues/54)). Its final step blocks [#39](https://github.com/dnadella787/warp/issues/39), the first unfinished step below. Steps 01, 02 and 11 are already complete.
+**Start with the [C++26 and YAML server generation roadmap](cpp26-roadmap.md)** ([tracker #54](https://github.com/dnadella787/warp/issues/54)). Its final step retains build-time generation of typed models and abstract server interfaces. It blocks [#39](https://github.com/dnadella787/warp/issues/39), the first unfinished step below. Steps 01, 02 and 11 are already complete.
 
 After R10, follow steps **01–16 in order**, skipping completed work unless the project owner changes priorities. Check the [original GitHub issues](https://github.com/dnadella787/warp/issues?q=is%3Aissue%20in%3Atitle%20Roadmap%20sort%3Acreated-asc) for current status, acceptance criteria and verification.
 

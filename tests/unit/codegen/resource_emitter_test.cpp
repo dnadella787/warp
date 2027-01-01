@@ -1,3 +1,4 @@
+#include "codegen/data_class_emitter.hpp"
 #include "codegen/resource_emitter.hpp"
 #include "warp/codegen/detail/model_builder.hpp"
 #include "codegen/spec_parser.hpp"
@@ -93,22 +94,13 @@ resources:
 	EXPECT_NE(output.find("#include \"generated_models.hpp\""), std::string::npos);
 	EXPECT_NE(output.find("namespace generated_api::codegen_detail {"), std::string::npos);
 	EXPECT_NE(output.find("using users_create_user_request_contract = "
-	                      "warp::http::request_fields<generated_api::users_create_user_request,"),
+	                      "warp::http::reflected_request<generated_api::users_create_user_request>;"),
 	          std::string::npos);
 	EXPECT_EQ(output.find("struct users_create_user_request_validator {"), std::string::npos);
 	EXPECT_EQ(output.find("struct users_create_user_request_body_validator {"), std::string::npos);
-	EXPECT_EQ(output.find("if (value.verbose.has_value()) {\n        }"), std::string::npos);
-	EXPECT_NE(output.find("warp::http::path_field_binding<&generated_api::users_create_user_request::user_id, "
-	                      "\"user_id\">"),
-	          std::string::npos);
-	EXPECT_NE(output.find("warp::http::query_field_binding<&generated_api::users_create_user_request::verbose, "
-	                      "\"verbose\">"),
-	          std::string::npos);
-	EXPECT_NE(output.find("warp::http::header_field_binding<&generated_api::users_create_user_request::x_trace_id, "
-	                      "\"x-trace-id\">"),
-	          std::string::npos);
-	EXPECT_NE(output.find("warp::http::json_body_field_binding<&generated_api::users_create_user_request::body>"),
-	          std::string::npos);
+	EXPECT_NE(output.find("struct users_resource {"), std::string::npos);
+	EXPECT_NE(output.find("virtual ~users_resource() = default;"), std::string::npos);
+	EXPECT_NE(output.find("[[= ::generated_api::users_create_user_endpoint_spec{}]]"), std::string::npos);
 	EXPECT_NE(output.find("warp::http::json_response_contract<generated_api::users_create_user_response>>;"),
 	          std::string::npos);
 	EXPECT_NE(output.find("warp::http::empty_response_contract<generated_api::users_health_response>>;"),
@@ -160,7 +152,7 @@ resources:
 	          std::string::npos);
 	EXPECT_NE(
 	    output.find(
-	        "using users_health_request_contract = warp::http::request_fields<generated_api::users_health_request"),
+	        "using users_health_request_contract = warp::http::reflected_request<generated_api::users_health_request"),
 	    std::string::npos);
 	EXPECT_NE(output.find("warp::http::empty_response_contract<generated_api::admin_health_response>>;"),
 	          std::string::npos);
@@ -197,10 +189,8 @@ resources:
 	    output.find(
 	        R"(using users_fetch_user_request_route = warp::http::route_spec<warp::method::get, "/users/\"quoted\"">;)"),
 	    std::string::npos);
-	EXPECT_NE(
-	    output.find(
-	        R"(warp::http::header_field_binding<&generated_api::users_fetch_user_request::x_trace, "x-\"trace\"">)"),
-	    std::string::npos);
+	const auto types = warp::codegen::data_class_emitter().emit_header(build_api_model(spec, "generated_api"));
+	EXPECT_NE(types.find(R"(warp::wire_name{"x-\"trace\""})"), std::string::npos);
 }
 
 TEST(ResourceEmitterTest, KeepsRequestContractsInTheirGeneratedNamespaces) {
@@ -233,10 +223,10 @@ resources:
 	EXPECT_NE(primary_output.find("namespace generated_primary_api::codegen_detail {"), std::string::npos);
 	EXPECT_NE(secondary_output.find("namespace generated_secondary_api::codegen_detail {"), std::string::npos);
 	EXPECT_NE(primary_output.find("using users_health_request_contract = "
-	                              "warp::http::request_fields<generated_primary_api::users_health_request>;"),
+	                              "warp::http::reflected_request<generated_primary_api::users_health_request>;"),
 	          std::string::npos);
 	EXPECT_NE(secondary_output.find("using users_health_request_contract = "
-	                                "warp::http::request_fields<generated_secondary_api::users_health_request>;"),
+	                                "warp::http::reflected_request<generated_secondary_api::users_health_request>;"),
 	          std::string::npos);
 	EXPECT_EQ(primary_output.find("struct users_health_request_validator {"), std::string::npos);
 	EXPECT_EQ(secondary_output.find("struct users_health_request_validator {"), std::string::npos);

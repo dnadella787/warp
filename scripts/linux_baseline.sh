@@ -22,17 +22,31 @@ start_users_server() {
     trap 'kill "$server"' EXIT
     local status
     if ! status=$(curl -s --max-time 5 --retry 5 --retry-connrefused --retry-delay 1 \
-        -o /dev/null -w '%{http_code}' "http://127.0.0.1:8080/health$2") || [[ $status != 204 ]]; then
+        -o /dev/null -w '%{http_code}' "http://127.0.0.1:8080/$2") || [[ $status != 204 ]]; then
         echo "Expected 204 from the users health endpoint, got $status" >&2
         exit 1
     fi
 }
 
+stop_users_server() {
+    kill "$server"
+    wait "$server" || [[ $? == 143 ]] # SIGTERM releases the port for the next server.
+    trap - EXIT
+}
+
+check_create_user() {
+    local created
+    created=$(curl -sS --max-time 5 -w ' %{http_code}' -H 'x-trace-id: abc' \
+        --json '{"name":"Ada"}' "http://127.0.0.1:8080/users/123$1")
+    if [[ $created != '{"id":42,"active":true} 201' ]]; then
+        echo "Unexpected create_user response from the installed server: $created" >&2
+        exit 1
+    fi
+}
+
 "$build/examples/users_validation_example"
-start_users_server "$build/examples/users_resource_example" '?name=Bob'
-kill "$server"
-wait "$server" || [[ $? == 143 ]] # SIGTERM releases the port for the installed server.
-trap - EXIT
+start_users_server "$build/examples/users_resource_example" 'health?name=Bob'
+stop_users_server
 
 # An incremental run must not import headers or fixtures removed since the last install.
 cmake -E rm -rf "$build/stage" "$build/consumer-src"
@@ -41,7 +55,8 @@ cmake --install "$build" --prefix "$build/stage"
 # Work on a copy so the incremental build can change an embedded input.
 cmake -E copy_directory examples/consumer "$build/consumer-src"
 cmake -E make_directory "$build/codegen"
-cmake -E copy examples/codegen/{embedded_users.hpp,embedded_users.cpp,embedded_server.cpp,users_api.yaml} "$build/codegen/"
+cmake -E copy examples/helpers.cpp "$build/"
+cmake -E copy examples/codegen/{embedded_users.hpp,embedded_users.cpp,embedded_server.cpp,users_resource_example.cpp,users_api.yaml} "$build/codegen/"
 cmake -S "$build/consumer-src" -B "$build/consumer" -DCMAKE_PREFIX_PATH="$build/stage"
 cmake --build "$build/consumer" --verbose
 "$build/consumer/users"
@@ -53,12 +68,13 @@ if [[ $original == "$updated" || $updated != '{"message":"updated"}' ]]; then
     echo "Installed consumer did not pick up the changed embedded file" >&2
     exit 1
 fi
+# Rebuild only the generated server so the embedded binary still serves /health.
+sed -i 's|path: /health$|path: /ready|' "$build/codegen/users_api.yaml"
+cmake --build "$build/consumer" --target generated_server
 cmake -E rm "$build/codegen/users_api.yaml"
 "$build/consumer/embedded_users"
-start_users_server "$build/consumer/embedded_server" ''
-created=$(curl -sS --max-time 5 -w ' %{http_code}' -H 'x-trace-id: abc' \
-    --json '{"name":"Ada"}' http://127.0.0.1:8080/users/123)
-if [[ $created != '{"id":42,"active":true} 201' ]]; then
-    echo "Unexpected create_user response from the installed server: $created" >&2
-    exit 1
-fi
+start_users_server "$build/consumer/embedded_server" health
+check_create_user ''
+stop_users_server
+start_users_server "$build/consumer/generated_server" 'ready?name=Bob'
+check_create_user '?name=Bob'

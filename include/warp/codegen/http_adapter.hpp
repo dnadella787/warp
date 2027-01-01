@@ -1,6 +1,6 @@
 #pragma once
 
-#include "warp/http/endpoint.hpp"
+#include "warp/http/reflected.hpp"
 #include "warp/server/server_builder.hpp"
 
 #include <algorithm>
@@ -11,6 +11,23 @@
 #include <utility>
 
 namespace warp::codegen {
+
+// Read annotations from the interface. Overrides need no annotations, and the
+// virtual member pointer dispatches through the owner retained by route().
+template <typename Interface>
+struct interface_routes {
+	static void register_routes(server::server_builder &builder, const std::shared_ptr<Interface> &service) {
+		static constexpr auto members =
+		    std::define_static_array(std::meta::members_of(^^Interface, std::meta::access_context::unprivileged()));
+		template for (constexpr auto member : members) {
+			template for (constexpr auto annotation : std::define_static_array(std::meta::annotations_of(member))) {
+				using endpoint = [:std::meta::remove_cv(std::meta::type_of(annotation)):];
+				if constexpr (http::endpoint_spec<endpoint>)
+					builder.route<endpoint>(service, &[:member:]);
+			}
+		}
+	}
+};
 
 namespace detail {
 

@@ -112,6 +112,7 @@ struct contract_operation {
 	contract_text name;
 	contract_text handler_name;
 	http_method method;
+	bool async;
 	contract_text path;
 	contract_list<contract_query> constraints;
 	contract_list<contract_parameter> parameters;
@@ -188,6 +189,7 @@ private:
 			    .name = contract_text(op.endpoint_name),
 			    .handler_name = contract_text(op.handler_name),
 			    .method = op.method,
+			    .async = op.async,
 			    .path = contract_text(op.path),
 			    .constraints = contract_list(constraints),
 			    .parameters = contract_list(parameters),

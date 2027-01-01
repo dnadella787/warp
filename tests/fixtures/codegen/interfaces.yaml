@@ -1,0 +1,24 @@
+cpp_namespace: interfaces
+resources:
+  - name: jobs
+    endpoints:
+      - name: submit
+        path: /jobs
+        method: POST
+        async: true
+        request:
+          type: int64
+          min: 0
+        response:
+          type: int64
+      - name: ready
+        path: /ready
+        async: false
+        response:
+          status: 204
+  - name: admin
+    endpoints:
+      - name: ready
+        path: /admin/ready
+        response:
+          status: 204

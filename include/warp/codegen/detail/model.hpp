@@ -26,8 +26,6 @@ struct validation_rules {
 	std::optional<numeric_validation_value> max;
 	std::optional<std::size_t> min_length;
 	std::optional<std::size_t> max_length;
-
-	[[nodiscard]] bool empty() const noexcept;
 };
 
 struct schema_type {
@@ -101,6 +99,7 @@ struct endpoint_model {
 	std::string result_name;
 	std::string handler_name;
 	http_method method {http_method::get};
+	bool async {};
 	std::string path;
 	warp::http::route_pattern route;
 	request_model request;
@@ -121,6 +120,7 @@ struct route_group_model {
 struct resource_model {
 	source_span span {};
 	std::string name;
+	std::string interface_name;
 	std::string routes_class_name;
 	std::vector<endpoint_model> endpoints;
 	std::vector<route_group_model> route_groups;

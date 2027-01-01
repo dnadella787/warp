@@ -41,10 +41,6 @@ function(warp_generate_stubs)
         endif ()
     endforeach()
 
-    if (TARGET "${WARP_TARGET}")
-        message(FATAL_ERROR "warp_generate_stubs target '${WARP_TARGET}' already exists.")
-    endif ()
-
     if (NOT WARP_MODEL_HEADER)
         set(WARP_MODEL_HEADER "generated_api_types.hpp")
     endif ()
@@ -90,8 +86,12 @@ function(warp_generate_stubs)
         VERBATIM
         COMMENT "Generating warp API stubs from ${_warp_spec}")
 
-    add_custom_target("${WARP_TARGET}"
-        DEPENDS "${_warp_model_output}" "${_warp_resource_output}")
+    if (TARGET "${WARP_TARGET}")
+        target_sources("${WARP_TARGET}" PRIVATE "${_warp_model_output}" "${_warp_resource_output}")
+        target_include_directories("${WARP_TARGET}" PRIVATE "${_warp_output_dir}")
+    else ()
+        add_custom_target("${WARP_TARGET}" DEPENDS "${_warp_model_output}" "${_warp_resource_output}")
+    endif ()
 
     set_source_files_properties("${_warp_model_output}" "${_warp_resource_output}" PROPERTIES GENERATED TRUE)
     set_target_properties("${WARP_TARGET}" PROPERTIES

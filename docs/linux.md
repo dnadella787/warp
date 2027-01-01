@@ -17,9 +17,9 @@ completes an aggregate with an annotated member, enumerates members with
 If configuration fails, check the compiler diagnostic and use the development
 image. Switch compilers in a fresh build directory.
 
-Use [embedded YAML](codegen.md#register-an-embedded-resource) to create models
-and register service methods at compile time. The YAML generator and
-`warp_generate_stubs` remain available.
+Use [CMake generation](codegen.md#compile-time-generation-with-cmake) to create
+annotated types and abstract interfaces, or [embed YAML](codegen.md#register-an-embedded-resource)
+in C++ for compile-time parsing.
 
 ## Build and verify
 
@@ -75,7 +75,11 @@ The `embedded_users` example uses the same target and passes a request
 between two translation units. The baseline removes the staged YAML before
 running it to check that the executable needs no spec at runtime. It then
 starts the installed `embedded_server` consumer on loopback and checks both
-handlers. To try the running example from another shell, use
+handlers. The installed `generated_server` target uses the package's CLI.
+The baseline changes only its YAML route to `/ready`, rebuilds that target and
+exercises both methods with `?name=Bob` after removing the YAML. From an
+unchanged checkout the generated server serves `/health?name=Bob`. To try the
+embedded server from another shell, use
 
 ```bash
 docker compose exec dev curl -i http://127.0.0.1:8080/health

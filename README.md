@@ -171,14 +171,14 @@ with `builder.register_resource<api>(std::make_shared<users_resource>())`.
 See [embedded resources](docs/codegen.md#register-an-embedded-resource) for
 handler signatures and selecting a resource by name.
 
-Warp generates typed request and response models, endpoint aliases, and resource adapters from YAML.
-For example, register `generated_api::users_create_user_endpoint_spec` individually or use
-`register_resource(routes)` for every endpoint in the users resource.
-
-The external generator remains available in two workflows:
-
-- ahead of time with the `warp_codegen` CLI
-- during the build with the `warp_generate_stubs(...)` CMake function
+Use `warp_generate_stubs(TARGET users_server SPEC users_api.yaml OUTPUT_DIR generated)`
+after declaring your application target. CMake generates annotated models and
+one abstract interface per resource. Override its methods and call
+`builder.register_resource(std::make_shared<users_service>())`. Methods run
+inline unless the endpoint sets `async: true`, which generates an awaitable
+return type. The [migration guide](docs/codegen.md#migrate-to-a-generated-server-interface)
+covers existing adapters, direct registration and blocking work. The CLI also
+supports generating headers ahead of time.
 
 Related docs and examples:
 

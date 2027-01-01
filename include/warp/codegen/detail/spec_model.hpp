@@ -170,6 +170,7 @@ struct endpoint_spec {
 	source_span path_span {};
 	std::string name;
 	http_method method {http_method::get};
+	bool async {};
 	std::string path;
 	request_spec request;
 	response_spec response;

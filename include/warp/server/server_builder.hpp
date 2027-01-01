@@ -68,6 +68,13 @@ public:
 		return *this;
 	}
 
+	template <typename Service>
+	    requires requires { typename Service::WarpRoutes; }
+	server_builder &register_resource(const std::shared_ptr<Service> &service) {
+		Service::WarpRoutes::register_routes(*this, service);
+		return *this;
+	}
+
 	// Include <warp/http/embedded.hpp> for registration from an embedded contract.
 	template <typename Api, http::fixed_string... Resource, typename Service>
 	server_builder &register_resource(const std::shared_ptr<Service> &service) {

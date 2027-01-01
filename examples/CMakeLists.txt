@@ -41,13 +41,14 @@ target_link_libraries(users_validation_example PRIVATE warp_json)
 add_executable(reflected_users_example consumer/users.cpp)
 target_link_libraries(reflected_users_example PRIVATE warp_json)
 
-add_executable(users_resource_example)
-target_sources(users_resource_example
-    PRIVATE
-        codegen/users_resource_example.cpp)
-target_link_libraries(users_resource_example
-    PRIVATE
-        warp_http)
+add_executable(users_resource_example codegen/users_resource_example.cpp)
+warp_generate_stubs(
+    TARGET users_resource_example
+    SPEC codegen/users_api.yaml
+    OUTPUT_DIR generated
+    MODEL_HEADER users_types.hpp
+    RESOURCE_HEADER users_resources.hpp)
+target_link_libraries(users_resource_example PRIVATE warp_http)
 
 add_executable(embedded_users_example consumer/embedded_main.cpp codegen/embedded_users.cpp)
 target_include_directories(embedded_users_example PRIVATE codegen)

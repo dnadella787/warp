@@ -344,10 +344,14 @@ struct model_builder {
 		resource_model resource_model;
 		resource_model.span = resource.span;
 		resource_model.name = resource.name;
+		resource_model.interface_name =
+		    reserve_public_type(resource.name + "_resource", resource.name_span, "resource interface");
 		resource_model.routes_class_name =
 		    reserve_public_type(resource.name + "_api_routes", resource.name_span, "resource routes");
 
 		local_symbol_table handler_symbols;
+		// A method with the interface's name would be parsed as a constructor.
+		handler_symbols.canonical(resource_model.interface_name, resource.name_span, "resource interface");
 		std::flat_map<std::string, std::size_t> route_group_indices;
 		for (const auto &endpoint : resource.endpoints) {
 			warp::http::route_pattern route;
@@ -364,6 +368,7 @@ struct model_builder {
 			endpoint_model.resource_name = resource.name;
 			endpoint_model.endpoint_name = endpoint.name;
 			endpoint_model.method = endpoint.method;
+			endpoint_model.async = endpoint.async;
 			endpoint_model.path = endpoint.path;
 			endpoint_model.route = std::move(route);
 

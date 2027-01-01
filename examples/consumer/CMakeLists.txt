@@ -16,3 +16,12 @@ target_link_libraries(embedded_users PRIVATE warp::warp_json)
 
 add_executable(embedded_server ../codegen/embedded_server.cpp ../codegen/embedded_users.cpp)
 target_link_libraries(embedded_server PRIVATE warp::warp_http)
+
+add_executable(generated_server ../codegen/users_resource_example.cpp)
+warp_generate_stubs(
+    TARGET generated_server
+    SPEC ../codegen/users_api.yaml
+    OUTPUT_DIR generated
+    MODEL_HEADER users_types.hpp
+    RESOURCE_HEADER users_resources.hpp)
+target_link_libraries(generated_server PRIVATE warp::warp_http)

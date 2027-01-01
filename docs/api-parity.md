@@ -201,3 +201,63 @@ For R10 retain CMake generation of annotated models and abstract interfaces.
 Compare direct implementation registration against these results, especially
 inline dispatch, ownership across suspension, editor support and build cost.
 Keep the embedded workflow available for existing consumers.
+
+## R10 generated interfaces
+
+The R09 measurements above describe the original generator at `d4d8288`.
+[Issue #64](https://github.com/dnadella787/warp/issues/64) retains generation
+and adds annotated declarations and virtual methods. The
+[interface listener test](../tests/integration/generated_interface_integration_test.cpp)
+now verifies a 400 for the negative scalar input and a valid response across
+suspension. The existing adapter aliases remain available.
+
+After installing R10, rerun the default scale command above. The generated
+models passed all four builds for every size and layout. Embedded builds
+again exceeded the default GCC budget at 100 and 1,000 operations.
+
+| Operations | R09 single TU s | R10 single TU s | R09 two TUs s | R10 two TUs s |
+| ---: | ---: | ---: | ---: | ---: |
+| 10 | 0.718 | 0.787 | 1.353 | 1.489 |
+| 100 | 0.699 | 0.788 | 1.427 | 1.520 |
+| 1,000 | 1.089 | 1.224 | 2.138 | 2.304 |
+
+These clean model builds took 7–13% longer in this run. At 1,000 endpoints
+the generated single-TU executable stayed at 145,696 bytes and peak RSS
+went from 363,884 to 363,240 KiB. These builds do not instantiate interface
+registration for 1,000 endpoints.
+
+For the paired dispatch comparison, keep the R09 executable built above in
+`/build/parity`. Use the same Release CMake command for R10 with
+`/build/parity10` as the build directory. Run both against the same DB-off
+Warp shared library. These are medians of seven repetitions in the order below.
+
+```bash
+set -e
+for trial in {1..7}; do
+  for mode in sync async; do
+    for input in valid invalid; do
+      /build/parity/dispatch generated "$mode" "$input"
+      /build/parity10/dispatch generated "$mode" "$input"
+      if [[ $mode == async ]]; then
+        /build/parity10/dispatch interface async "$input"
+      fi
+    done
+  done
+done
+```
+
+| Path | R09 CPU ns | R10 CPU ns | R10 virtual CPU ns | Alloc/req | R09 req/s | R10 req/s | R10 virtual req/s |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Sync valid | 812.8 | 822.1 | — | 12 | 1230336 | 1216383 | — |
+| Sync invalid | 1081.5 | 1126.2 | — | 23 | 924601 | 887864 | — |
+| Async valid | 1165.5 | 1199.8 | 1223.7 | 20 | 857913 | 833470 | 817168 |
+| Async invalid | 1294.4 | 1323.7 | 1317.9 | 30 | 772498 | 755488 | 758782 |
+
+Median mean latency was within 0.1 ns of CPU per request. Peak RSS medians
+were 19,136 KiB for R09 and 19,140 KiB for R10. Allocation counts matched
+across versions. The virtual column binds the interface member and shared
+owner as the builder does. Only the async variant is available for this YAML
+operation. The virtual handler takes its input by value while the direct
+coroutine borrows it. The roughly 5% increase over R09 on successful
+suspended requests includes that difference and reflected validation.
+Invalid input skips the virtual call.

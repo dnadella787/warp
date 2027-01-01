@@ -159,6 +159,7 @@ set(warp_http_integration_test_sources
     integration/http_connection_and_error_integration_test.cpp
     integration/http_tls_integration_test.cpp
     integration/generated_api_integration_test.cpp
+    integration/generated_interface_integration_test.cpp
     integration/typed_endpoint_integration_test.cpp
     integration/reflected_endpoint_integration_test.cpp
     integration/embedded_resource_integration_test.cpp
@@ -170,6 +171,12 @@ set(warp_http_integration_test_sources
 add_warp_runtime_gtest_suite(warp_http_integration_tests
     ${warp_http_integration_test_sources}
 )
+warp_generate_stubs(
+    TARGET warp_http_integration_tests
+    SPEC fixtures/codegen/interfaces.yaml
+    OUTPUT_DIR generated/interfaces
+    MODEL_HEADER interface_types.hpp
+    RESOURCE_HEADER interfaces.hpp)
 add_dependencies(warp_http_integration_tests generated_users_api_headers)
 add_dependencies(warp_http_integration_tests generated_typed_endpoints_headers)
 add_dependencies(warp_http_integration_tests generated_query_routing_api_headers)
@@ -234,4 +241,9 @@ add_test(NAME EmbeddedYaml.CompileErrors
 add_test(NAME EmbeddedResource.CompileErrors
     COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/compile/embedded_resource_errors.sh
             ${CMAKE_CXX_COMPILER} "-I$<JOIN:$<TARGET_PROPERTY:warp_http,INCLUDE_DIRECTORIES>,;-I>"
+    COMMAND_EXPAND_LISTS)
+
+add_test(NAME GeneratedInterface.CompileErrors
+    COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/compile/generated_interface_errors.sh
+            ${CMAKE_CXX_COMPILER} "-I$<JOIN:$<TARGET_PROPERTY:warp_http_integration_tests,INCLUDE_DIRECTORIES>,;-I>"
     COMMAND_EXPAND_LISTS)

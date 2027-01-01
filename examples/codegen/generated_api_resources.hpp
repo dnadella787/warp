@@ -5,28 +5,6 @@
 
 namespace generated_api::codegen_detail {
 
-struct users_create_user_request_validator {
-	using request_type = generated_api::users_create_user_request;
-
-	static std::optional<warp::http::binding_error> validate(const request_type &value) {
-		if (auto error = warp::http::validate_min_length("path parameter", "user_id", value.user_id, 3)) {
-			return error;
-		}
-		if (value.filter) {
-			if (auto error = warp::http::validate_min_length("query parameter", "filter", *value.filter, 2)) {
-				return error;
-			}
-		}
-		if (auto error = warp::http::validate_min_length("header", "x-trace-id", value.x_trace_id, 3)) {
-			return error;
-		}
-		if (auto error = warp::validate(value.body)) {
-			return warp::http::json_binding_error(*error);
-		}
-		return std::nullopt;
-	}
-};
-
 struct users_create_user_request_handler_selector {
 	template <typename Signature, typename Service>
 	static consteval bool matches() {
@@ -59,16 +37,7 @@ using users_health_request_route = warp::http::route_spec<warp::method::get, "/h
 using users_create_user_request_handler_result = warp::http::handler_result<generated_api::users_create_user_response>;
 using users_health_request_handler_result = warp::http::handler_result<generated_api::users_health_response>;
 
-using users_create_user_request_contract = warp::http::validated_request_contract<
-    warp::http::request_fields<
-        generated_api::users_create_user_request,
-        warp::http::path_field_binding<&generated_api::users_create_user_request::user_id, "user_id">,
-        warp::http::query_field_binding<&generated_api::users_create_user_request::verbose, "verbose">,
-        warp::http::query_field_binding<&generated_api::users_create_user_request::filter, "filter">,
-        warp::http::header_field_binding<&generated_api::users_create_user_request::x_trace_id, "x-trace-id">,
-        warp::http::json_body_field_binding<&generated_api::users_create_user_request::body>>,
-    generated_api::codegen_detail::users_create_user_request_validator>;
-
+using users_create_user_request_contract = warp::http::reflected_request<generated_api::users_create_user_request>;
 using users_create_user_endpoint_spec =
     warp::http::endpoint<users_create_user_request_route, users_create_user_request_contract,
                          warp::http::json_response_contract<generated_api::users_create_user_response>>;
@@ -78,8 +47,7 @@ using users_create_user_request_endpoint =
     warp::codegen::generated_endpoint<Service, users_create_user_endpoint_spec,
                                       generated_api::codegen_detail::users_create_user_request_handler_selector>;
 
-using users_health_request_contract = warp::http::request_fields<generated_api::users_health_request>;
-
+using users_health_request_contract = warp::http::reflected_request<generated_api::users_health_request>;
 using users_health_endpoint_spec =
     warp::http::endpoint<users_health_request_route, users_health_request_contract,
                          warp::http::empty_response_contract<generated_api::users_health_response>>;
@@ -92,5 +60,15 @@ using users_health_request_endpoint =
 template <typename Service>
 using users_api_routes = warp::codegen::generated_resource<Service, users_create_user_request_endpoint<Service>,
                                                            users_health_request_endpoint<Service>>;
+
+struct users_resource {
+	using WarpRoutes = warp::codegen::interface_routes<users_resource>;
+	virtual ~users_resource() = default;
+	[[= ::generated_api::users_create_user_endpoint_spec {}]] virtual warp::awaitable<
+	    ::generated_api::users_create_user_response>
+	    create_user(::generated_api::users_create_user_request request) = 0;
+	[[= ::generated_api::users_health_endpoint_spec {}]] virtual ::generated_api::users_health_response
+	    health(::generated_api::users_health_request request) = 0;
+};
 
 } // namespace generated_api

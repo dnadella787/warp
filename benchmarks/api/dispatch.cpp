@@ -11,6 +11,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
+#include <functional>
+#include <memory>
 #include <new>
 #include <stdexcept>
 #include <string_view>
@@ -39,7 +41,22 @@ void operator delete(void *ptr, std::size_t) noexcept {
 namespace {
 constexpr int requests = 100000;
 
-template <typename Endpoint>
+struct users final : generated_api::users_resource {
+	int calls = 0;
+
+	warp::awaitable<generated_api::users_create_user_response>
+	create_user(generated_api::users_create_user_request value) override {
+		co_await boost::asio::post(boost::asio::use_awaitable);
+		++calls;
+		co_return generated_api::users_create_user_response {.body = {.id = 42, .active = value.body.name == "Alice"}};
+	}
+
+	generated_api::users_health_response health(generated_api::users_health_request) override {
+		return {};
+	}
+};
+
+template <typename Endpoint, bool Virtual = false>
 void run(bool suspend, bool invalid) {
 	using input = typename Endpoint::request_type;
 	using output = typename Endpoint::response_type;
@@ -49,7 +66,8 @@ void run(bool suspend, bool invalid) {
 	req.set("x-trace-id", "abc");
 	req.body() = invalid ? R"({"name":"Al"})" : R"({"name":"Alice"})";
 
-	int calls = 0;
+	auto service = std::make_shared<users>();
+	auto &calls = service->calls;
 	auto create = [&](const input &value) -> output {
 		++calls;
 		return {.body = {.id = 42, .active = value.body.name == "Alice"}};
@@ -61,10 +79,17 @@ void run(bool suspend, bool invalid) {
 	};
 	auto sync = Endpoint::bind(create);
 	static_assert(std::same_as<decltype(sync(req)), warp::response>);
-	auto async = Endpoint::bind([&](const input &value) -> warp::awaitable<output> {
-		co_await boost::asio::post(boost::asio::use_awaitable);
-		co_return create(value);
-	});
+	auto async = [&] {
+		if constexpr (Virtual) {
+			using resource = generated_api::users_resource;
+			return Endpoint::bind(std::bind_front(&resource::create_user, std::shared_ptr<resource>(service)));
+		} else {
+			return Endpoint::bind([&](const input &value) -> warp::awaitable<output> {
+				co_await boost::asio::post(boost::asio::use_awaitable);
+				co_return create(value);
+			});
+		}
+	}();
 	boost::asio::io_context context;
 	auto batch = [&](int count) {
 		if (!suspend) {
@@ -106,9 +131,15 @@ void run(bool suspend, bool invalid) {
 
 int main(int argc, char **argv) try {
 	using namespace std::literals;
-	if (argc != 4 || (argv[1] != "generated"sv && argv[1] != "embedded"sv) ||
+	if (argc != 4 ||
+	    (argv[1] != "generated"sv && argv[1] != "embedded"sv && !(argv[1] == "interface"sv && argv[2] == "async"sv)) ||
 	    (argv[2] != "sync"sv && argv[2] != "async"sv) || (argv[3] != "valid"sv && argv[3] != "invalid"sv))
-		throw std::invalid_argument("dispatch generated|embedded sync|async valid|invalid");
+		throw std::invalid_argument(
+		    "dispatch generated|embedded sync|async valid|invalid or dispatch interface async valid|invalid");
+	if (argv[1] == "interface"sv) {
+		run<generated_api::users_create_user_endpoint_spec, true>(true, argv[3] == "invalid"sv);
+		return 0;
+	}
 	using embedded = warp::http::embedded_endpoint<embedded_users::api, "create_user">;
 	auto benchmark = argv[1] == "generated"sv ? run<generated_api::users_create_user_endpoint_spec> : run<embedded>;
 	benchmark(argv[2] == "async"sv, argv[3] == "invalid"sv);

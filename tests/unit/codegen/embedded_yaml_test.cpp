@@ -66,6 +66,7 @@ void check_parity() {
 			EXPECT_EQ(op.span.line, endpoint.name_span.line);
 			EXPECT_EQ(op.span.column, endpoint.name_span.column);
 			EXPECT_EQ(op.method, endpoint.method);
+			EXPECT_EQ(op.async, endpoint.async);
 			EXPECT_EQ(op.path, endpoint.path);
 			EXPECT_EQ(op.status, endpoint.response.status_code);
 			EXPECT_EQ(op.request_mode, endpoint.request.body_mode);

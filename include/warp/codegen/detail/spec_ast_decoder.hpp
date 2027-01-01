@@ -442,10 +442,13 @@ constexpr response_spec parse_response(const yaml_node &node) {
 }
 
 constexpr endpoint_spec parse_endpoint(const yaml_node &node) {
-	reject_unknown_keys(node, {"name", "method", "path", "request", "response"}, "endpoint");
+	reject_unknown_keys(node, {"name", "method", "path", "async", "request", "response"}, "endpoint");
 	expect_kind(node, yaml_node::kind::map, "endpoint");
 	endpoint_spec endpoint;
 	endpoint.span = span_of(node);
+	if (const auto *async = find_key(node, "async")) {
+		endpoint.async = parse_bool(*async, "endpoint async");
+	}
 	if (const auto *method = find_key(node, "method")) {
 		endpoint.method_span = span_of(*method);
 		endpoint.method = parse_method(*method);
