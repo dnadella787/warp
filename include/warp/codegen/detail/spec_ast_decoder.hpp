@@ -272,7 +272,7 @@ constexpr schema parse_object_schema(const yaml_node &node, bool allow_schema_na
 	const auto &fields = expect_kind(required_key(node, "fields"), yaml_node::kind::list, "object schema fields");
 	for (const auto &field_node : fields.list_values) {
 		reject_unknown_keys(field_node,
-		                    {"name", "required", "type", "nullable", "fields", "items", "schema", "min", "max",
+		                    {"name", "required", "type", "nullable", "fields", "items", "schema", "$ref", "min", "max",
 		                     "min_length", "max_length"},
 		                    "schema field");
 		expect_kind(field_node, yaml_node::kind::map, "schema field");
@@ -282,12 +282,11 @@ constexpr schema parse_object_schema(const yaml_node &node, bool allow_schema_na
 			required = parse_bool(*field_required, "field required");
 		}
 		if (const auto *field_schema = find_key(field_node, "schema")) {
-			if (find_key(field_node, "type") != nullptr || find_key(field_node, "nullable") != nullptr ||
-			    find_key(field_node, "fields") != nullptr || find_key(field_node, "items") != nullptr ||
-			    find_key(field_node, "min") != nullptr || find_key(field_node, "max") != nullptr ||
-			    find_key(field_node, "min_length") != nullptr || find_key(field_node, "max_length") != nullptr) {
-				throw spec_error(span_of(field_node), "spec.invalid_field_schema",
-				                 "schema field cannot mix 'schema' with inline schema keys");
+			for (const auto &[key, value] : field_node.map_values) {
+				if (key != "name" && key != "required" && key != "schema") {
+					throw spec_error(value.key_span, "spec.invalid_field_schema",
+					                 "schema field cannot mix 'schema' with inline schema keys");
+				}
 			}
 			parsed.append_field(span_of(field_node), field_name, parse_schema(*field_schema), required);
 		} else {
@@ -305,6 +304,21 @@ constexpr schema parse_schema(const yaml_node &node, bool allow_schema_name) {
 		return parsed;
 	}
 	expect_kind(node, yaml_node::kind::map, "schema");
+	if (const auto *ref = find_key(node, "$ref")) {
+		for (const auto &[key, value] : node.map_values) {
+			if (key != "$ref" && (allow_schema_name || (key != "name" && key != "required"))) {
+				throw spec_error(value.key_span, "spec.invalid_reference",
+				                 "schema reference cannot mix '$ref' with '" + key + "'");
+			}
+		}
+		schema parsed;
+		parsed.span = ref->key_span;
+		parsed.reference = parse_string(*ref, "schema reference");
+		if (parsed.reference.empty()) {
+			throw spec_error(parsed.span, "spec.invalid_reference", "schema reference cannot be empty");
+		}
+		return parsed;
+	}
 	const auto &type_node = required_key(node, "type");
 	const auto &type_name = parse_string(type_node, "schema type");
 
@@ -491,7 +505,7 @@ constexpr spec_ast decode_spec_ast(const yaml_node &document) {
 	spec.span = span_of(document);
 
 	expect_kind(document, yaml_node::kind::map, "root YAML document");
-	reject_unknown_keys(document, {"name", "namespace", "cpp_namespace", "resources", "endpoints"},
+	reject_unknown_keys(document, {"name", "namespace", "cpp_namespace", "resources", "endpoints", "schemas"},
 	                    "root YAML document");
 
 	const auto *namespace_node = find_key(document, "namespace");
@@ -509,6 +523,21 @@ constexpr spec_ast decode_spec_ast(const yaml_node &document) {
 	} else if (cpp_namespace_node) {
 		spec.namespace_span = span_of(*cpp_namespace_node);
 		spec.cpp_namespace = parse_string(*cpp_namespace_node, "cpp namespace");
+	}
+
+	if (const auto *schemas = find_key(document, "schemas")) {
+		expect_kind(*schemas, yaml_node::kind::map, "schemas");
+		for (const auto &[name, node] : schemas->map_values) {
+			if (const auto *duplicate = find_key(node, "name")) {
+				throw spec_error(duplicate->key_span, "spec.duplicate_semantic_key",
+				                 "schema '" + name + "' already has a name from its mapping key");
+			}
+			auto definition = parse_schema(node);
+			definition.name = name;
+			if (definition.reference.empty())
+				definition.span = node.key_span;
+			spec.schemas.push_back(std::move(definition));
+		}
 	}
 
 	const auto *resources = find_key(document, "resources");

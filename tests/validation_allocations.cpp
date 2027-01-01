@@ -58,7 +58,7 @@ void operator delete(void *ptr, std::size_t) noexcept {
 
 int main() {
 	const auto reflected = count_validation_allocations<user>();
-	const auto generated = count_validation_allocations<generated_api::users_create_user_request_body>();
+	const auto generated = count_validation_allocations<generated_api::user>();
 	const auto embedded = count_validation_allocations<decltype(embedded_users::api::request<"create_user">::body)>();
 	std::printf("Validation allocations for 1000 users: reflected=%zu generated=%zu embedded=%zu\n", reflected,
 	            generated, embedded);

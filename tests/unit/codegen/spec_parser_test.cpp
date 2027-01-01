@@ -115,6 +115,51 @@ endpoints:
 	EXPECT_EQ(endpoint.response.body->fields[0].name, "ok");
 }
 
+TEST(SpecParserTest, KeepsSchemaNamesAndReferenceLocationsAcrossCopies) {
+	const auto spec = parse_api_spec(R"(schemas:
+  User-List:
+    type: array
+    items:
+      $ref: User
+  User:
+    type: object
+    fields:
+      - name: id
+        type: int64
+endpoints:
+  - path: /users
+    response:
+      $ref: User-List
+)");
+	const auto copy = spec;
+	ASSERT_EQ(copy.schemas.size(), 2U);
+	const auto &list = copy.schemas.front();
+	EXPECT_EQ(list.name, "User-List");
+	EXPECT_EQ(list.span.line, 2U);
+	ASSERT_NE(list.element_type, nullptr);
+	EXPECT_EQ(list.element_type->reference, "User");
+	EXPECT_EQ(list.element_type->span.line, 5U);
+	EXPECT_EQ(list.element_type->span.column, 7U);
+	const auto &response = copy.resources.front().endpoints.front().response;
+	ASSERT_TRUE(response.body);
+	EXPECT_EQ(response.body->reference, "User-List");
+}
+
+TEST(SpecParserTest, RejectsConflictingSchemaDeclarations) {
+	const auto duplicate = capture_spec_diagnostic(
+	    [] { static_cast<void>(parse_api_spec("schemas:\n  User:\n    type: string\n    name: Other\n")); });
+	EXPECT_EQ(duplicate.code, "spec.duplicate_semantic_key");
+	EXPECT_EQ(duplicate.span.line, 4U);
+	for (const auto *key : {"type: object", "nullable: true", "min: 0", "name: Other"}) {
+		const auto error = capture_spec_diagnostic([&] {
+			static_cast<void>(
+			    parse_api_spec(std::string("endpoints:\n  - path: /\n    response:\n      $ref: User\n      ") + key));
+		});
+		EXPECT_EQ(error.code, "spec.invalid_reference");
+		EXPECT_EQ(error.span.line, 5U);
+	}
+}
+
 TEST(SpecParserTest, RejectsMissingRequiredKeys) {
 	EXPECT_THROW(static_cast<void>(parse_api_spec(R"(
 resources:

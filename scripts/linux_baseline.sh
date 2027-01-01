@@ -38,7 +38,7 @@ check_create_user() {
     local created
     created=$(curl -sS --max-time 5 -w ' %{http_code}' -H 'x-trace-id: abc' \
         --json '{"name":"Ada"}' "http://127.0.0.1:8080/users/123$1")
-    if [[ $created != '{"id":42,"active":true} 201' ]]; then
+    if [[ $created != "$2 201" ]]; then
         echo "Unexpected create_user response from the installed server: $created" >&2
         exit 1
     fi
@@ -73,8 +73,12 @@ sed -i 's|path: /health$|path: /ready|' "$build/codegen/users_api.yaml"
 cmake --build "$build/consumer" --target generated_server
 cmake -E rm "$build/codegen/users_api.yaml"
 "$build/consumer/embedded_users"
+summary='{"id":42,"active":true}'
+verbose='{"id":42,"active":true,"user":{"name":"Ada"}}'
 start_users_server "$build/consumer/embedded_server" health
-check_create_user ''
+check_create_user '' "$summary"
+check_create_user '?verbose=true' "$verbose"
 stop_users_server
 start_users_server "$build/consumer/generated_server" 'ready?name=Bob'
-check_create_user '?name=Bob'
+check_create_user '?name=Bob' "$summary"
+check_create_user '?name=Bob&verbose=true' "$verbose"

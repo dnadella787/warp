@@ -6,6 +6,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 
 namespace warp::codegen {
 
@@ -204,9 +205,6 @@ void emit_resource_routes(std::string &output, const api_model &model, const res
 	append_line(output);
 
 	const auto &name = resource.interface_name;
-	// Only generated interfaces introduce this type and its constructor name.
-	if (const auto *schema = model.find_schema(name))
-		detail::fail(schema->span, "model.symbol_collision", "schema conflicts with resource interface '" + name + "'");
 	append_line(output, "struct " + name + " {");
 	append_line(output, "    using WarpRoutes = warp::codegen::interface_routes<" + name + ">;");
 	append_line(output, "    virtual ~" + name + "() = default;");
@@ -235,6 +233,29 @@ std::string resource_stub_emitter::emit_header(const api_model &model,
 	}
 	if (options.include_data_header && options.data_header_include.empty()) {
 		throw std::invalid_argument("data_header_include cannot be empty");
+	}
+
+	// These names are introduced by the generated headers only. Embedded models
+	// don't have interfaces, route aliases or a generated detail namespace.
+	std::unordered_map<std::string_view, source_span> schemas;
+	for (const auto &schema : model.schemas)
+		schemas.emplace(schema.name, schema.span);
+	auto check_name = [&](std::string_view name) {
+		if (const auto it = schemas.find(name); it != schemas.end())
+			detail::fail(it->second, "model.symbol_collision",
+			             "schema conflicts with generated code name '" + std::string(name) + "'");
+	};
+	check_name("codegen_detail");
+	check_name("warp");
+	check_name("std");
+	check_name(std::string_view(model.cpp_namespace).substr(0, model.cpp_namespace.find("::")));
+	for (const auto &resource : model.resources) {
+		check_name(resource.interface_name);
+		for (const auto &endpoint : resource.endpoints) {
+			check_name(route_alias_name(endpoint));
+			check_name(endpoint_alias_name(endpoint));
+			check_name(handler_result_alias_name(endpoint));
+		}
 	}
 
 	std::string output;

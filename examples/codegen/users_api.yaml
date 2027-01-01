@@ -1,4 +1,15 @@
 cpp_namespace: generated_api
+schemas:
+  User:
+    type: object
+    fields:
+      - name: name
+        type: string
+        min_length: 3
+      - name: nickname
+        type: string
+        required: false
+        max_length: 5
 resources:
   - name: users
     endpoints:
@@ -26,15 +37,7 @@ resources:
               type: string
               min_length: 3
           body:
-            type: object
-            fields:
-              - name: name
-                type: string
-                min_length: 3
-              - name: nickname
-                type: string
-                required: false
-                max_length: 5
+            $ref: User
         response:
           status: 201
           body:
@@ -44,6 +47,9 @@ resources:
                 type: int64
               - name: active
                 type: bool
+              - name: user
+                $ref: User
+                required: false
       - name: health
         method: GET
         path: /health

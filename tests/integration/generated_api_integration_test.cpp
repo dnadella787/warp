@@ -44,6 +44,8 @@ public:
 		generated::users_create_user_response response;
 		response.body.id = 42;
 		response.body.active = true;
+		if (request.verbose.value_or(false))
+			response.body.user = std::move(request.body);
 		return response;
 	}
 
@@ -125,6 +127,7 @@ TEST(GeneratedApiIntegrationTest, ParsesTypedRequestsAndSerializesTypedResponses
 	EXPECT_EQ(created.result(), http::status::created);
 	EXPECT_EQ(created_body.at("id").as_int64(), 42);
 	EXPECT_TRUE(created_body.at("active").as_bool());
+	EXPECT_EQ(created_body.at("user"), boost::json::parse(request_body));
 	EXPECT_EQ(observed->user_id, "alice");
 	ASSERT_TRUE(observed->verbose.has_value());
 	EXPECT_TRUE(*observed->verbose);
@@ -247,6 +250,7 @@ TEST(GeneratedApiIntegrationTest, AcceptsStructuredSyntaxJsonContentTypes) {
 	EXPECT_EQ(response.result(), http::status::created);
 	EXPECT_EQ(body.at("id").as_int64(), 42);
 	EXPECT_TRUE(body.at("active").as_bool());
+	EXPECT_FALSE(body.contains("user"));
 	EXPECT_EQ(observed->user_id, "alice");
 	EXPECT_EQ(observed->trace_id, "trace-123");
 	EXPECT_EQ(observed->name, "Alice");

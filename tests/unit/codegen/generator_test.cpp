@@ -129,6 +129,57 @@ endpoints:
 	             warp::codegen::diagnostic_error);
 }
 
+TEST(ApiStubGeneratorTest, QualifiesSharedTypesEvenWhenFieldsHideTheirNames) {
+	const auto generated = api_stub_generator().generate_from_yaml(R"(
+cpp_namespace: app::api
+schemas:
+  Team:
+    type: object
+    fields:
+      - name: user
+        $ref: User
+      - name: peers
+        type: array
+        items:
+          $ref: User
+  User:
+    type: object
+    fields:
+      - name: id
+        type: int64
+endpoints:
+  - path: /team
+    method: POST
+    request:
+      $ref: Team
+    response:
+      $ref: User
+)");
+	const auto &header = generated.model_header;
+	EXPECT_NE(header.find("::app::api::user user {};"), std::string::npos);
+	EXPECT_NE(header.find("std::vector<::app::api::user> peers {};"), std::string::npos);
+	EXPECT_NE(header.find("::app::api::user body {};"), std::string::npos);
+	EXPECT_NE(header.find("::app::api::team body {};"), std::string::npos);
+}
+
+TEST(ApiStubGeneratorTest, RejectsSharedSchemasThatHideGeneratedNames) {
+	for (const auto *name : {"codegen_detail", "std", "warp", "generated", "users_get_request_handler_result",
+	                         "users_get_request_endpoint", "users_get_request_route"}) {
+		SCOPED_TRACE(name);
+		const auto spec = std::string("schemas:\n  ") + name + R"(:
+    type: object
+    fields:
+      - name: id
+        type: int64
+name: users
+endpoints:
+  - name: get
+    path: /users
+)";
+		EXPECT_THROW((void)api_stub_generator().generate_from_yaml(spec), warp::codegen::diagnostic_error);
+	}
+}
+
 TEST(ApiStubGeneratorTest, RejectsNamespaceOverrideMismatchForModels) {
 	const auto spec = warp::codegen::parse_api_spec(R"(
 cpp_namespace: generated_api

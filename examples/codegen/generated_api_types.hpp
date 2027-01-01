@@ -9,7 +9,7 @@
 
 namespace generated_api {
 
-struct[[= warp::model {}]] users_create_user_request_body {
+struct[[= warp::model {}]] user {
 	[[= warp::min_length {3}]] std::string name {};
 	[[= warp::max_length {5}]] std::optional<std::string> nickname {};
 };
@@ -17,6 +17,7 @@ struct[[= warp::model {}]] users_create_user_request_body {
 struct[[= warp::model {}]] users_create_user_response_body {
 	std::int64_t id {};
 	bool active {};
+	std::optional<::generated_api::user> user {};
 };
 
 struct[[= warp::model {}]] users_create_user_request {
@@ -25,11 +26,11 @@ struct[[= warp::model {}]] users_create_user_request {
 	[[ = warp::codegen::parameter_location::query, = warp::min_length {2} ]] std::optional<std::string> filter {};
 	[[ = warp::codegen::parameter_location::header, = warp::wire_name {"x-trace-id"},
 	   = warp::min_length {3} ]] std::string x_trace_id {};
-	users_create_user_request_body body {};
+	::generated_api::user body {};
 };
 
 struct[[= warp::model {}]] users_create_user_response {
-	users_create_user_response_body body {};
+	::generated_api::users_create_user_response_body body {};
 	static constexpr unsigned status_code = 201;
 };
 

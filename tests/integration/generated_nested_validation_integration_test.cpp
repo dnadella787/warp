@@ -5,10 +5,12 @@
 
 #include <boost/beast/http.hpp>
 
+#include <concepts>
 #include <exception>
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "warp/warp.hpp"
 #include "warp/http/embedded.hpp"
@@ -23,6 +25,13 @@ constexpr unsigned char nested_yaml[] = {
 #embed "../fixtures/codegen/nested_validation_api.yaml"
 };
 using nested_api = warp::api<nested_yaml>;
+
+static_assert(
+    std::same_as<decltype(generated::batches_create_batch_request::body.counts), std::vector<generated::count_entry>>);
+static_assert(std::same_as<decltype(generated::batches_import_rows_request::body),
+                           std::vector<std::vector<generated::count_entry>>>);
+static_assert(std::same_as<decltype(nested_api::request<"import_rows">::body),
+                           std::vector<decltype(nested_api::request<"create_batch">::body.counts)>>);
 
 template <typename contract>
 void check_double_bounds() {

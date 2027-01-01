@@ -74,6 +74,7 @@ struct schema {
 	value_kind kind {value_kind::object_value};
 	bool nullable {false};
 	std::string name;
+	std::string reference;
 	std::vector<std::unique_ptr<schema>> owned_children;
 	std::vector<schema_field> fields;
 	schema *element_type {nullptr};
@@ -188,6 +189,7 @@ struct api_spec {
 	source_span namespace_span {};
 	std::string cpp_namespace {"generated"};
 	std::vector<resource_spec> resources;
+	std::vector<schema> schemas;
 };
 
 using field_ast = schema_field;

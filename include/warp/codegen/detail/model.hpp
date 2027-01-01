@@ -38,7 +38,11 @@ struct schema_type {
 	schema_type() = default;
 	constexpr explicit schema_type(kind value) : type(value) {
 	}
-	schema_type(const schema_type &other);
+	constexpr schema_type(const schema_type &other)
+	    : type(other.type), object_name(other.object_name), validation(other.validation) {
+		if (other.element_type)
+			element_type = std::make_unique<schema_type>(*other.element_type);
+	}
 	schema_type &operator=(const schema_type &other);
 	schema_type(schema_type &&) noexcept = default;
 	schema_type &operator=(schema_type &&) noexcept = default;

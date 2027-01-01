@@ -6,7 +6,7 @@
 #include <iostream>
 
 int main() {
-	using user = generated_api::users_create_user_request_body;
+	using generated_api::user;
 	const auto parsed = boost::json::value_to<user>(boost::json::parse(R"({"name":"Al"})"));
 	if (auto error = warp::validate(parsed)) {
 		std::cout << error->field_path << " " << error->message << '\n';

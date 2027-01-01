@@ -120,6 +120,7 @@ Top-level forms:
 
 - `resources:` for explicit resource grouping
 - `name:` + `endpoints:` for a single default resource
+- optional `schemas:` mapping for [reusable schemas](#reusable-schemas)
 - optional `cpp_namespace:` to control the generated C++ namespace
 - optional `namespace:` as an alias for `cpp_namespace:`
 
@@ -127,6 +128,17 @@ Example:
 
 ```yaml
 cpp_namespace: generated_api
+schemas:
+  User:
+    type: object
+    fields:
+      - name: name
+        type: string
+        min_length: 3
+      - name: nickname
+        type: string
+        required: false
+        max_length: 5
 resources:
   - name: users
     endpoints:
@@ -154,15 +166,7 @@ resources:
               type: string
               min_length: 3
           body:
-            type: object
-            fields:
-              - name: name
-                type: string
-                min_length: 3
-              - name: nickname
-                type: string
-                required: false
-                max_length: 5
+            $ref: User
         response:
           status: 201
           body:
@@ -172,6 +176,9 @@ resources:
                 type: int64
               - name: active
                 type: bool
+              - name: user
+                $ref: User
+                required: false
       - name: health
         method: GET
         path: /health
@@ -194,6 +201,58 @@ Schema rules:
 - Nullable schemas are reserved for future support and currently rejected during model normalization
 - Generated type names and route-adapter aliases use `snake_case`
 - Generated C++ member names are sanitized to valid identifiers while preserving the wire name for binding, for example `x-trace-id` becomes `x_trace_id`
+
+### Reusable schemas
+
+Define a schema once under `schemas` and use `$ref` with its exact, case-sensitive
+key anywhere a body, field or array item accepts a schema. References are local
+to the document and can point forward. In the [users example](../examples/codegen/users_api.yaml),
+the request body and the optional response member both use `generated_api::user`.
+The handler can move the submitted value directly into the response.
+
+```yaml
+schemas:
+  Team:
+    type: object
+    fields:
+      - name: members
+        type: array
+        items:
+          $ref: User
+  User:
+    type: object
+    fields:
+      - name: id
+        type: int64
+endpoints:
+  - path: /teams
+    method: POST
+    request:
+      body:
+        $ref: Team
+    response:
+      body:
+        $ref: Team
+  - path: /users
+    response:
+      type: array
+      items:
+        $ref: User
+```
+
+This generates one `team` and one `user` in the default namespace `generated`.
+Each named object has its own C++ type, even when two definitions have identical
+fields. A reference to another definition is an alias. Scalars and arrays keep
+their ordinary C++ types and constraints. The embedded API shares the same
+resolution rules and reuses the corresponding aggregate within one API.
+
+Put constraints on the definition. A field can still specify `name` and
+`required` alongside `$ref`. Combining a reference with an inline definition,
+giving a mapping entry a second name, or generating colliding C++ names fails
+the build. Warp checks unused definitions too. An unknown reference or a cycle
+through fields, arrays or aliases reports the offending reference's YAML location.
+Each expanded schema path can contain up to 64 nodes, counting references as
+well as the definitions they point to. This also bounds chains of flat aliases.
 
 ## Ahead-of-time generation with the CLI
 
@@ -598,7 +657,7 @@ Boost.JSON conversion checks the object structure, required fields and types. It
 name so the application can decide when to evaluate its constraints.
 
 ```cpp
-using user = generated_api::users_create_user_request_body;
+using generated_api::user;
 auto parsed = boost::json::value_to<user>(boost::json::parse(R"({"name":"Al"})"));
 auto error = warp::validate(parsed); // field_path == "name", message == "length must be >= 3"
 auto valid = warp::validate(user {.name = "Alice"}); // std::nullopt

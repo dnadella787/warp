@@ -4,6 +4,8 @@
 #include <gtest/gtest.h>
 
 #include <cstdint>
+#include <string>
+#include <string_view>
 #include <variant>
 
 namespace {
@@ -75,6 +77,121 @@ resources:
 )");
 
 	EXPECT_THROW(static_cast<void>(build_api_model(spec)), diagnostic_error);
+}
+
+TEST(ApiModelTest, ResolvesForwardReferencesOnceAndPreservesSchemaIdentity) {
+	const auto model = build_api_model(parse_api_spec(R"(schemas:
+  UserPair:
+    type: object
+    fields:
+      - name: first
+        $ref: User
+      - name: second
+        required: false
+        schema:
+          $ref: User
+  User:
+    type: object
+    fields:
+      - name: id
+        type: int64
+  OtherUser:
+    type: object
+    fields:
+      - name: id
+        type: int64
+endpoints:
+  - path: /users
+    method: POST
+    request:
+      body:
+        $ref: UserPair
+    response:
+      type: array
+      items:
+        $ref: User
+  - path: /other
+    response:
+      $ref: OtherUser
+)"));
+	ASSERT_EQ(model.schemas.size(), 3U);
+	EXPECT_EQ(model.schemas[0].name, "user");
+	const auto &pair = model.schemas[1];
+	EXPECT_EQ(pair.name, "user_pair");
+	ASSERT_EQ(pair.fields.size(), 2U);
+	EXPECT_EQ(pair.fields[0].type.object_name, "user");
+	EXPECT_EQ(pair.fields[1].type.object_name, "user");
+	EXPECT_FALSE(pair.fields[1].required);
+	EXPECT_EQ(model.schemas[2].name, "other_user");
+	const auto &endpoints = model.resources.front().endpoints;
+	ASSERT_EQ(endpoints.size(), 2U);
+	ASSERT_TRUE(endpoints[0].request.body_type);
+	ASSERT_TRUE(endpoints[0].response.body_type && endpoints[0].response.body_type->element_type);
+	ASSERT_TRUE(endpoints[1].response.body_type);
+	EXPECT_EQ(endpoints[0].request.body_type->object_name, "user_pair");
+	EXPECT_EQ(endpoints[0].response.body_type->element_type->object_name, "user");
+	EXPECT_EQ(endpoints[1].response.body_type->object_name, "other_user");
+}
+
+TEST(ApiModelTest, PreservesScalarConstraintsThroughAliasesAndNamedArrays) {
+	const auto model = build_api_model(parse_api_spec(R"(schemas:
+  Names:
+    type: array
+    items:
+      $ref: Alias
+  Alias:
+    $ref: Name
+  Name:
+    type: string
+    min_length: 3
+endpoints:
+  - path: /names
+    method: POST
+    request:
+      $ref: Alias
+    response:
+      $ref: Names
+)"));
+	EXPECT_TRUE(model.schemas.empty());
+	const auto &endpoint = model.resources.front().endpoints.front();
+	ASSERT_TRUE(endpoint.request.body_type);
+	ASSERT_TRUE(endpoint.response.body_type && endpoint.response.body_type->element_type);
+	EXPECT_EQ(endpoint.request.body_type->validation.min_length, 3U);
+	EXPECT_EQ(endpoint.response.body_type->element_type->validation.min_length, 3U);
+}
+
+TEST(ApiModelTest, RejectsUnknownAndRecursiveReferencesEvenInUnusedSchemas) {
+	for (const auto *name : {"parent", "Parent"}) {
+		const auto spec = parse_api_spec(std::string(R"(schemas:
+  Parent:
+    type: array
+    items:
+      $ref: Child
+  Child:
+    type: object
+    fields:
+      - name: parent
+        $ref: )") + name + "\nendpoints:\n  - path: /\n");
+		const auto error = capture_diagnostic([&] { static_cast<void>(build_api_model(spec)); });
+		EXPECT_EQ(error.code,
+		          std::string_view(name) == "Parent" ? "model.recursive_reference" : "model.unknown_reference");
+		EXPECT_NE(error.message.find(name), std::string::npos);
+		EXPECT_EQ(error.span.line, 10U);
+		EXPECT_EQ(error.span.column, 9U);
+	}
+}
+
+TEST(ApiModelTest, BoundsExpandedSchemaDepthInEitherDeclarationOrder) {
+	for (bool reverse : {false, true}) {
+		std::string yaml = "schemas:\n  Leaf0: string\n";
+		for (int i = 1; i <= 65; ++i) {
+			const auto index = reverse ? 66 - i : i;
+			yaml += "  Leaf" + std::to_string(index) + ":\n    $ref: Leaf" + std::to_string(index - 1) + "\n";
+		}
+		const auto spec = parse_api_spec(yaml + "endpoints:\n  - path: /\n");
+		const auto error = capture_diagnostic([&] { static_cast<void>(build_api_model(spec)); });
+		EXPECT_EQ(error.code, "model.schema_depth");
+	}
 }
 
 TEST(ApiModelTest, RejectsSchemaTypeNameSymbolCollisions) {

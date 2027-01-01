@@ -1,4 +1,5 @@
 #include <memory>
+#include <utility>
 #include <boost/asio/post.hpp>
 #include <boost/asio/use_awaitable.hpp>
 
@@ -11,7 +12,10 @@ struct users_service final : generated_api::users_resource {
 	warp::awaitable<generated_api::users_create_user_response>
 	create_user(generated_api::users_create_user_request request) override {
 		co_await boost::asio::post(boost::asio::use_awaitable);
-		co_return generated_api::users_create_user_response {.body = {.id = 42, .active = !request.body.name.empty()}};
+		generated_api::users_create_user_response response {.body = {.id = 42, .active = !request.body.name.empty()}};
+		if (request.verbose.value_or(false))
+			response.body.user = std::move(request.body);
+		co_return response;
 	}
 
 	generated_api::users_health_response health(generated_api::users_health_request) override {

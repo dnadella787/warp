@@ -173,6 +173,17 @@ struct model_builder {
 	std::flat_set<std::string> global_symbols;
 	std::flat_map<std::string, reserved_route_identity> route_identities;
 
+	struct resolved_schema {
+		schema_type type;
+		std::size_t height {1};
+	};
+	struct named_schema {
+		const schema *definition;
+		std::optional<resolved_schema> resolved;
+		bool resolving {};
+	};
+	std::flat_map<std::string_view, named_schema> declarations;
+
 	[[nodiscard]] constexpr std::string reserve_public_type(std::string_view raw_name, source_span span,
 	                                                        std::string_view description) {
 		const auto canonical = canonical_identifier(raw_name, "generated_type");
@@ -195,28 +206,62 @@ struct model_builder {
 		}
 	}
 
-	[[nodiscard]] constexpr schema_type normalize_schema_type(const schema &input, std::string_view hint,
-	                                                          std::string_view field_name = {}) {
+	constexpr const resolved_schema &resolve_schema(std::string_view name, source_span span, std::size_t depth) {
+		auto it = declarations.find(name);
+		if (it == declarations.end()) {
+			fail(span, "model.unknown_reference", "unknown schema reference '" + std::string(name) + "'");
+		}
+		auto &entry = it->second;
+		if (entry.resolving) {
+			fail(span, "model.recursive_reference", "recursive schema reference '" + std::string(name) + "'");
+		}
+		if (!entry.resolved) {
+			entry.resolving = true;
+			entry.resolved = normalize_schema_type(*entry.definition, name, depth);
+			entry.resolving = false;
+		}
+		return *entry.resolved;
+	}
+
+	[[nodiscard]] constexpr resolved_schema normalize_schema_type(const schema &input, std::string_view hint,
+	                                                              std::size_t depth = 0,
+	                                                              std::string_view field_name = {}) {
+		// Flat declarations can bypass the YAML nesting limit. Count cached subtrees too,
+		// so the limit is independent of declaration order.
+		auto check_depth = [&](std::size_t height) {
+			if (depth + height > 64)
+				fail(input.span, "model.schema_depth", "schema nesting exceeds 64 levels");
+		};
+		check_depth(1);
+		if (!input.reference.empty()) {
+			const auto &target = resolve_schema(input.reference, input.span, depth + 1);
+			check_depth(target.height + 1);
+			return {target.type, target.height + 1};
+		}
 		if (input.nullable) {
 			fail(input.span, "model.nullable_unsupported", "nullable schemas are not supported");
 		}
-		schema_type type(input.kind);
+		resolved_schema result {schema_type(input.kind)};
+		auto &type = result.type;
 		type.validation = normalize_validation_rules(input.validation, input.kind, input.span,
 		                                             field_name.empty() ? validation_subject("schema", hint)
 		                                                                : validation_subject("field", field_name));
 		if (input.kind == value_kind::object_value) {
-			type.object_name = normalize_object_schema(input, input.name.empty() ? std::string(hint) : input.name);
+			type.object_name = normalize_object_schema(input, input.name.empty() ? std::string(hint) : input.name,
+			                                           depth, result.height);
 		} else if (input.kind == value_kind::array_value) {
 			if (!input.element_type) {
 				fail(input.span, "model.missing_array_item", "array schema is missing an item schema");
 			}
-			type.element_type =
-			    std::make_unique<schema_type>(normalize_schema_type(*input.element_type, std::string(hint) + "_item"));
+			auto item = normalize_schema_type(*input.element_type, std::string(hint) + "_item", depth + 1);
+			result.height += item.height;
+			type.element_type = std::make_unique<schema_type>(std::move(item.type));
 		}
-		return type;
+		return result;
 	}
 
-	[[nodiscard]] constexpr std::string normalize_object_schema(const schema &input, const std::string &hint) {
+	[[nodiscard]] constexpr std::string normalize_object_schema(const schema &input, const std::string &hint,
+	                                                            std::size_t depth, std::size_t &height) {
 		object_schema_model object;
 		object.span = input.span;
 		object.name = reserve_public_type(hint, input.span, "schema");
@@ -231,11 +276,14 @@ struct model_builder {
 			if (field.value == nullptr) {
 				fail(field.span, "model.missing_field_schema", "field '" + field.name + "' is missing a schema");
 			}
+			auto member = member_symbols.canonical(field.name, field.span, "schema '" + object.name + "'");
+			auto child = normalize_schema_type(*field.value, object.name + "_" + field.name, depth + 1, field.name);
+			height = std::max(height, child.height + 1);
 			object.fields.push_back(field_model {
 			    .span = field.span,
 			    .json_name = field.name,
-			    .member_name = member_symbols.canonical(field.name, field.span, "schema '" + object.name + "'"),
-			    .type = normalize_schema_type(*field.value, object.name + "_" + field.name, field.name),
+			    .member_name = std::move(member),
+			    .type = std::move(child.type),
 			    .required = field.required,
 			});
 		}
@@ -310,7 +358,7 @@ struct model_builder {
 		}
 
 		if (endpoint.request.body.has_value()) {
-			request.body_type = normalize_schema_type(*endpoint.request.body, request_name + "_body");
+			request.body_type = normalize_schema_type(*endpoint.request.body, request_name + "_body").type;
 		}
 		return request;
 	}
@@ -335,7 +383,7 @@ struct model_builder {
 		}
 
 		if (endpoint.response.body.has_value()) {
-			response.body_type = normalize_schema_type(*endpoint.response.body, response_name + "_body");
+			response.body_type = normalize_schema_type(*endpoint.response.body, response_name + "_body").type;
 		}
 		return response;
 	}
@@ -424,6 +472,14 @@ struct model_builder {
 		     "C++ namespace must be a '::'-separated list of valid identifiers");
 	}
 
+	// Populate the index before following references, including forward references.
+	for (const auto &definition : spec.schemas) {
+		if (!builder.declarations.try_emplace(definition.name, &definition).second)
+			fail(definition.span, "model.duplicate_schema", "duplicate schema '" + definition.name + "'");
+	}
+	for (const auto &definition : spec.schemas) {
+		builder.resolve_schema(definition.name, definition.span, 0);
+	}
 	for (const auto &resource : spec.resources) {
 		builder.model.resources.push_back(builder.build_resource_model(resource));
 	}

@@ -16,7 +16,7 @@ void append_line(std::string &output, const std::string &line = {}) {
 	output.push_back('\n');
 }
 
-std::string cpp_type(const schema_type &type) {
+std::string cpp_type(const schema_type &type, const std::string &cpp_namespace) {
 	switch (type.type) {
 	case schema_type::kind::string_value:
 		return "std::string";
@@ -30,18 +30,20 @@ std::string cpp_type(const schema_type &type) {
 		if (type.object_name.empty()) {
 			throw std::invalid_argument("object schema reference must include a type name");
 		}
-		return type.object_name;
+		// A member can have the same name as its schema, or hide a later field's type.
+		return "::" + cpp_namespace + "::" + type.object_name;
 	case schema_type::kind::array_value:
 		if (!type.element_type) {
 			throw std::invalid_argument("array schema must include an element type");
 		}
-		return "std::vector<" + cpp_type(*type.element_type) + ">";
+		return "std::vector<" + cpp_type(*type.element_type, cpp_namespace) + ">";
 	}
 	throw std::invalid_argument("unsupported schema type");
 }
 
-void emit_field(std::string &output, const schema_type &type, const std::string &name, bool required = true,
-                std::optional<std::string_view> wire = {}, std::optional<parameter_location> location = {}) {
+void emit_field(std::string &output, const std::string &cpp_namespace, const schema_type &type, const std::string &name,
+                bool required = true, std::optional<std::string_view> wire = {},
+                std::optional<parameter_location> location = {}) {
 	std::string annotations;
 	auto annotate = [&](const std::string &value) {
 		if (!annotations.empty())
@@ -68,27 +70,27 @@ void emit_field(std::string &output, const schema_type &type, const std::string 
 	limit("maximum", rules.max);
 	if (!annotations.empty())
 		append_line(output, "\t[[" + annotations + "]]");
-	auto spelling = cpp_type(type);
+	auto spelling = cpp_type(type, cpp_namespace);
 	if (!required)
 		spelling = "std::optional<" + spelling + ">";
 	append_line(output, "\t" + spelling + " " + name + " {};");
 }
 
-void emit_endpoint_types(std::string &output, const endpoint_model &endpoint) {
+void emit_endpoint_types(std::string &output, const std::string &cpp_namespace, const endpoint_model &endpoint) {
 	append_line(output, "struct [[= warp::model{}]] " + endpoint.request.name + " {");
 	for (const auto &parameter : endpoint.request.parameters) {
-		emit_field(output, parameter.type, parameter.member_name, parameter.required, parameter.source_name,
-		           parameter.location);
+		emit_field(output, cpp_namespace, parameter.type, parameter.member_name, parameter.required,
+		           parameter.source_name, parameter.location);
 	}
 	if (endpoint.request.body_type) {
-		emit_field(output, *endpoint.request.body_type, "body");
+		emit_field(output, cpp_namespace, *endpoint.request.body_type, "body");
 	}
 	append_line(output, "};");
 	append_line(output);
 
 	append_line(output, "struct [[= warp::model{}]] " + endpoint.result_name + " {");
 	if (endpoint.response.body_type) {
-		emit_field(output, *endpoint.response.body_type, "body");
+		emit_field(output, cpp_namespace, *endpoint.response.body_type, "body");
 	}
 	append_line(output,
 	            "\tstatic constexpr unsigned status_code = " + std::to_string(endpoint.response.status_code) + ";");
@@ -122,14 +124,14 @@ std::string data_class_emitter::emit_header(const api_model &model) const {
 	for (const auto &schema : model.schemas) {
 		append_line(output, "struct [[= warp::model{}]] " + schema.name + " {");
 		for (const auto &field : schema.fields)
-			emit_field(output, field.type, field.member_name, field.required, field.json_name);
+			emit_field(output, model.cpp_namespace, field.type, field.member_name, field.required, field.json_name);
 		append_line(output, "};");
 		append_line(output);
 	}
 
 	for (const auto &resource : model.resources) {
 		for (const auto &endpoint : resource.endpoints) {
-			emit_endpoint_types(output, endpoint);
+			emit_endpoint_types(output, model.cpp_namespace, endpoint);
 		}
 	}
 

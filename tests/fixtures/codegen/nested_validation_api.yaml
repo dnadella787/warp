@@ -32,11 +32,7 @@ resources:
               - name: counts
                 type: array
                 items:
-                  type: object
-                  fields:
-                    - name: count
-                      type: int64
-                      max: 10
+                  $ref: CountEntry
               - name: extras
                 type: array
                 required: false
@@ -65,10 +61,14 @@ resources:
             items:
               type: array
               items:
-                type: object
-                fields:
-                  - name: count
-                    type: int64
-                    min: 1
+                $ref: CountEntry
         response:
           status: 204
+schemas:
+  CountEntry:
+    type: object
+    fields:
+      - name: count
+        type: int64
+        min: 1
+        max: 10

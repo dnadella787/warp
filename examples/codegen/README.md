@@ -17,3 +17,11 @@ curl --http1.1 -i 'http://127.0.0.1:8080/users/123?name=Bob' \
 
 Expect `100 Continue` followed by `201 Created`. The server handles the handshake before
 calling the resource. Replacing `100-continue` with `unsupported` returns `417 Expectation Failed`.
+
+Append `&verbose=true` to the URL to include the submitted user in the response.
+The [users API](users_api.yaml) uses the same `User` schema for the request body
+and the optional `user` field in the response.
+
+```json
+{"id":42,"active":true,"user":{"name":"Ada"}}
+```
