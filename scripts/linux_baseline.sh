@@ -52,7 +52,7 @@ stop_users_server
 # An incremental run must not import headers or fixtures removed since the last install.
 cmake -E rm -rf "$build/stage" "$build/consumer-src"
 cmake --install "$build" --prefix "$build/stage"
-if grep -RE 'spdlog|pqxx|/build/|/warp/include|_deps/' "$build/stage/lib/cmake/warp" ||
+if grep -RE 'spdlog|pqxx|/build/|/warp/include|_deps/' "$build/stage/lib/cmake/warp" "$build/stage/include/warp" ||
     find "$build/stage" -iname '*spdlog*' -o -iname '*pqxx*' | grep .; then
     echo "Installed package leaks private dependencies or build paths" >&2
     exit 1
