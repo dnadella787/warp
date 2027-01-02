@@ -15,6 +15,7 @@
 
 #include <chrono>
 #include <exception>
+#include <future>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -107,13 +108,18 @@ TEST_F(HttpDbIntegrationTest, ClosingPoolFailsWaiterBeforeActiveQueryFinishes) {
 	}
 
 	auto wait = [&]() -> asio::awaitable<void> {
-		// The single-threaded loop runs close only after this coroutine suspends.
-		asio::post(context, [&pool] { pool.close(); });
 		co_await expect_query_failure(pool.query("select 1"), "connection pool is closed");
 		EXPECT_EQ(pool.size(), 1U);
 		holder.close();
 	};
-	run(wait());
+	auto waiter = asio::co_spawn(context, wait(), asio::use_future);
+	// Give the second worker a turn while the slot is held. Posting close
+	// immediately can race ahead of the worker and miss the wake-up path.
+	context.run_for(std::chrono::milliseconds(100));
+	ASSERT_EQ(waiter.wait_for(std::chrono::seconds(0)), std::future_status::timeout);
+	pool.close();
+	context.run();
+	waiter.get();
 	active.get();
 	EXPECT_EQ(pool.size(), 0U);
 }
