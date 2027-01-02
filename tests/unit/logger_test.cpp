@@ -2,9 +2,12 @@
 
 #include <gtest/gtest.h>
 
+#include <cstdio>
+#include <cstdlib>
 #include <format>
 #include <fstream>
 #include <string>
+#include <unistd.h>
 #include <vector>
 
 namespace {
@@ -26,8 +29,14 @@ namespace {
 
 TEST(LoggerTest, FormatsOnlyEnabledMessagesForExplicitAndDefaultLoggers) {
 	const auto original = warp::log::default_logger();
-	const char *path = "warp_logger_format_test.log";
+	char path[] = "/tmp/warp_logger_format_XXXXXX";
+	const int fd = ::mkstemp(path);
+	ASSERT_NE(fd, -1);
+	ASSERT_EQ(::close(fd), 0);
 	auto file = warp::log::sink::basic_file(path, true);
+	std::ifstream log(path);
+	ASSERT_EQ(std::remove(path), 0);
+	ASSERT_TRUE(log);
 	auto logger = warp::log::logger("warp.logger.test.format", file);
 	EXPECT_TRUE(file);
 	logger.set_pattern("%v");
@@ -45,7 +54,6 @@ TEST(LoggerTest, FormatsOnlyEnabledMessagesForExplicitAndDefaultLoggers) {
 	original.set_as_default();
 	EXPECT_EQ(calls, 2);
 
-	std::ifstream log(path);
 	std::string line;
 	ASSERT_TRUE(std::getline(log, line));
 	EXPECT_EQ(line, "first 01");
