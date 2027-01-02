@@ -26,7 +26,7 @@ namespace {
 
 TEST(LoggerTest, FormatsOnlyEnabledMessagesForExplicitAndDefaultLoggers) {
 	const auto original = warp::log::default_logger();
-	const char *path = "/tmp/warp_logger_format_test.log";
+	const char *path = "warp_logger_format_test.log";
 	auto file = warp::log::sink::basic_file(path, true);
 	auto logger = warp::log::logger("warp.logger.test.format", file);
 	EXPECT_TRUE(file);
