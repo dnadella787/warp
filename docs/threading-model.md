@@ -129,8 +129,14 @@ Because of that, concurrent route lookup is fine as long as the route table is n
 
 `warp::db::postgres::connection_pool` uses a dedicated `boost::asio::thread_pool` for libpqxx work.
 
-- synchronous queries package work onto the database pool and block the caller until that work completes
-- asynchronous queries package work onto the database pool and resume the awaiting coroutine on the configured completion executor
+- `sync_query` runs the database work on the calling thread and throws there
+- `query` runs the same work on the pool's threads. Asio delivers the result
+  or the original exception to the awaiting coroutine on its associated
+  executor. The configured completion executor is the fallback.
+
+Closing the pool wakes callers waiting for a connection. They receive a
+pool-closed exception. Queries that already acquired a connection can finish.
+Failed connections release their capacity so later queries can reconnect.
 
 The result is that a route which reaches `co_await db_pool->query(...)` does not keep an HTTP worker blocked while the database round trip is in progress.
 

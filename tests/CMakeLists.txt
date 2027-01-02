@@ -12,8 +12,13 @@ function(add_warp_runtime_gtest_suite target)
     # Runtime-only tests should not pull in codegen implementation or optional DB libs.
     target_link_libraries(${target} PRIVATE warp_http warp_codegen_core GTest::gtest_main GTest::gmock)
     add_dependencies(${target} warp_tls_fixtures)
+    if (target STREQUAL "warp_http_db_integration_tests")
+        # A lost completion or a blocked pool waiter must fail the test run.
+        set(timeout PROPERTIES TIMEOUT 30)
+    endif()
     gtest_discover_tests(${target}
         WORKING_DIRECTORY ${PROJECT_BINARY_DIR}
+        ${timeout}
     )
 endfunction()
 

@@ -2,7 +2,6 @@
 #include "result_storage.hpp"
 
 #include <algorithm>
-#include <future>
 #include <pqxx/pqxx>
 #include <stdexcept>
 #include <utility>
@@ -21,23 +20,15 @@ connection_pool::impl::~impl() {
 }
 
 void connection_pool::impl::close() {
-	std::deque<std::unique_ptr<pqxx::connection>> to_close;
+	decltype(idle_) to_close;
 	{
 		std::lock_guard lock(mutex_);
 		if (closed_) {
 			return;
 		}
 		closed_ = true;
+		total_ -= idle_.size();
 		to_close.swap(idle_);
-	}
-	for (auto &conn : to_close) {
-		if (!conn) {
-			continue;
-		}
-		try {
-			conn.reset();
-		} catch (...) {
-		}
 	}
 	cond_.notify_all();
 }
@@ -51,7 +42,7 @@ std::size_t connection_pool::impl::capacity() const noexcept {
 	return capacity_;
 }
 
-std::unique_ptr<pqxx::connection> connection_pool::impl::acquire() {
+std::unique_ptr<pqxx::connection> connection_pool::impl::acquire_slot() {
 	std::unique_lock lock(mutex_);
 	cond_.wait(lock, [this]() { return closed_ || !idle_.empty() || total_ < capacity_; });
 	if (closed_) {
@@ -62,65 +53,41 @@ std::unique_ptr<pqxx::connection> connection_pool::impl::acquire() {
 		idle_.pop_back();
 		return conn;
 	}
+	// Reserve capacity before opening a new connection outside the lock.
 	++total_;
-	lock.unlock();
-	try {
-		auto conn = std::make_unique<pqxx::connection>(config_.to_connection_string());
-		return conn;
-	} catch (...) {
-		lock.lock();
-		if (total_ > 0) {
-			--total_;
-		}
-		lock.unlock();
-		cond_.notify_one();
-		throw;
-	}
+	return {};
 }
 
 void connection_pool::impl::release(std::unique_ptr<pqxx::connection> conn) {
-	if (!conn) {
-		return;
-	}
-	std::lock_guard lock(mutex_);
-	if (closed_) {
-		if (total_ > 0) {
+	{
+		std::lock_guard lock(mutex_);
+		if (closed_ || !conn) {
 			--total_;
+		} else {
+			idle_.push_back(std::move(conn));
 		}
-		return;
-	}
-	idle_.push_back(std::move(conn));
-	cond_.notify_one();
-}
-
-void connection_pool::impl::discard(std::unique_ptr<pqxx::connection> conn) {
-	if (conn) {
-		try {
-			conn.reset();
-		} catch (...) {
-		}
-	}
-	std::lock_guard lock(mutex_);
-	if (total_ > 0) {
-		--total_;
 	}
 	cond_.notify_one();
 }
 
 result connection_pool::impl::execute_query(std::string sql) {
-	auto conn = acquire();
+	auto conn = acquire_slot();
 	try {
-		if (!conn->is_open()) {
+		if (!conn || !conn->is_open()) {
 			conn = std::make_unique<pqxx::connection>(config_.to_connection_string());
 		}
-		pqxx::work txn(*conn);
-		auto pq_res = txn.exec(sql);
-		txn.commit();
-		result wrapped {std::make_shared<result::storage>(std::move(pq_res))};
+		result wrapped;
+		{
+			pqxx::work txn(*conn);
+			auto pq_res = txn.exec(sql);
+			txn.commit();
+			wrapped = result {std::make_shared<result::storage>(std::move(pq_res))};
+		}
 		release(std::move(conn));
 		return wrapped;
 	} catch (...) {
-		discard(std::move(conn));
+		conn.reset();
+		release({});
 		throw;
 	}
 }

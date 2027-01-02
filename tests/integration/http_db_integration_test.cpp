@@ -6,11 +6,19 @@
 
 #include <gtest/gtest.h>
 
+#include <boost/asio/co_spawn.hpp>
+#include <boost/asio/io_context.hpp>
+#include <boost/asio/post.hpp>
 #include <boost/asio/system_executor.hpp>
+#include <boost/asio/use_awaitable.hpp>
+#include <boost/asio/use_future.hpp>
 
+#include <chrono>
+#include <exception>
 #include <memory>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 
 namespace warp::tests {
@@ -32,8 +40,83 @@ protected:
 		config = support::make_db_config(*env);
 	}
 
+	asio::awaitable<void> expect_query_failure(asio::awaitable<db::postgres::result> query,
+	                                           std::string_view diagnostic) {
+		try {
+			co_await std::move(query);
+			ADD_FAILURE() << "Expected query to fail";
+		} catch (const std::exception &error) {
+			EXPECT_TRUE(context.get_executor().running_in_this_thread());
+			EXPECT_TRUE(std::string_view(error.what()).contains(diagnostic)) << error.what();
+		}
+		co_await asio::post(asio::use_awaitable);
+	}
+
+	void run(asio::awaitable<void> check) {
+		auto done = asio::co_spawn(context, std::move(check), asio::use_future);
+		context.run();
+		done.get();
+	}
+
+	asio::io_context context;
 	db::postgres::connection_config config;
 };
+
+TEST_F(HttpDbIntegrationTest, InvalidSqlReachesAwaiterAndPoolCanRunAnotherQuery) {
+	db::postgres::connection_pool pool(asio::system_executor {}, config, 1, 1);
+	auto exercise = [&]() -> asio::awaitable<void> {
+		co_await expect_query_failure(pool.query("warp_invalid_sql"), "warp_invalid_sql");
+		EXPECT_EQ(pool.size(), 0U);
+		const auto result = co_await pool.query("select 42");
+		EXPECT_TRUE(context.get_executor().running_in_this_thread());
+		EXPECT_EQ(result.value(0, 0), "42");
+		EXPECT_EQ(pool.size(), 1U);
+	};
+	run(exercise());
+	pool.close();
+	EXPECT_EQ(pool.size(), 0U);
+}
+
+TEST_F(HttpDbIntegrationTest, FailedConnectionReachesAwaiterAndReleasesSlot) {
+	config.database = "warp_missing_database_for_failure_test";
+	db::postgres::connection_pool pool(asio::system_executor {}, config, 1, 1);
+	run(expect_query_failure(pool.query("select 1"), config.database));
+	EXPECT_EQ(pool.size(), 0U);
+}
+
+TEST_F(HttpDbIntegrationTest, QueryAwaitedAfterPoolDestructionReportsClosure) {
+	auto pending = [&] {
+		db::postgres::connection_pool pool(asio::system_executor {}, config, 1, 1);
+		return pool.query("select 1");
+	}();
+	run(expect_query_failure(std::move(pending), "connection pool is closed"));
+}
+
+TEST_F(HttpDbIntegrationTest, ClosingPoolFailsWaiterBeforeActiveQueryFinishes) {
+	db::postgres::connection_pool pool(asio::system_executor {}, config, 1, 2);
+	db::postgres::connection_pool holder(asio::system_executor {}, config, 1, 1);
+	// A session lock keeps the only slot occupied until the waiter observes close().
+	const auto lock = holder.sync_query("select pg_backend_pid(), pg_advisory_lock(pg_backend_pid())");
+	const auto sql = "select pg_advisory_xact_lock(" + std::string(lock.value(0, 0)) + ")";
+	auto active = asio::co_spawn(context, pool.query(sql), asio::use_future);
+	context.poll();
+	const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+	while (pool.size() == 0) {
+		ASSERT_LT(std::chrono::steady_clock::now(), deadline);
+		std::this_thread::yield();
+	}
+
+	auto wait = [&]() -> asio::awaitable<void> {
+		// The single-threaded loop runs close only after this coroutine suspends.
+		asio::post(context, [&pool] { pool.close(); });
+		co_await expect_query_failure(pool.query("select 1"), "connection pool is closed");
+		EXPECT_EQ(pool.size(), 1U);
+		holder.close();
+	};
+	run(wait());
+	active.get();
+	EXPECT_EQ(pool.size(), 0U);
+}
 
 TEST_F(HttpDbIntegrationTest, ResultCopyKeepsViewsAliveAfterPoolDestruction) {
 	db::postgres::result copy;

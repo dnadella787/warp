@@ -26,7 +26,8 @@ boost::asio::awaitable<result> connection_pool::query(std::string sql) const {
 	if (!impl_) {
 		throw std::runtime_error("connection pool not initialised");
 	}
-	co_return co_await impl_->query(std::move(sql), boost::asio::use_awaitable);
+	// Capture the implementation now, even if the caller awaits after this pool is destroyed.
+	return impl_->query(std::move(sql), boost::asio::use_awaitable);
 }
 
 result connection_pool::sync_query(std::string sql) const {

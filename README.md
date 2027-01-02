@@ -206,7 +206,11 @@ Generate headers:
 - `warp::db::postgres::connection_pool` wraps libpqxx and runs SQL work on a dedicated background thread pool
 - construct the pool with an executor, then `co_await pool.query(...)` inside a route handler
 - Warp spawns coroutine route handlers internally, so you do not need to call `boost::asio::co_spawn` yourself
-- `query(...)` returns `boost::asio::awaitable<result>` and resumes on the configured completion executor
+- `query(...)` returns `boost::asio::awaitable<result>` and resumes on the awaiting coroutine's executor
+- connection and SQL errors throw at `co_await`. Catch them there as in the
+  [standalone PostgreSQL example](examples/consumer/postgres.cpp)
+- an awaitable retains the pool implementation even if the pool object is
+  moved or destroyed. Calling `query` on a moved-from pool throws immediately.
 
 Example:
 
@@ -230,7 +234,8 @@ Example:
                           result.rows() > 0 ? std::string(result.value(0, 1)) : std::string {})
                      .build());
          } catch (const std::exception &ex) {
-             co_return warp::response::server_error(ex.what());
+             warp::log::error("Database query failed: {}", ex.what());
+             co_return warp::response::server_error("Database query failed");
          }
      })
 ```
