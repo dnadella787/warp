@@ -2,7 +2,8 @@
 set -euo pipefail
 
 compiler=$1
-include=$2
+shift
+includes=("$@")
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 cd "$work"
@@ -17,7 +18,7 @@ constexpr auto count = [] consteval {
 CPP
 
 reject() {
-    if "$compiler" -std=c++26 -freflection -I"$include" -fsyntax-only check.cpp 2>errors; then
+    if "$compiler" -std=c++26 -freflection "${includes[@]}" -fsyntax-only check.cpp 2>errors; then
         echo "Expected compilation to fail for $1" >&2
         exit 1
     fi

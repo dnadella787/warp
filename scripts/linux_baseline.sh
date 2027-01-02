@@ -52,15 +52,23 @@ stop_users_server
 # An incremental run must not import headers or fixtures removed since the last install.
 cmake -E rm -rf "$build/stage" "$build/consumer-src"
 cmake --install "$build" --prefix "$build/stage"
+if grep -RE 'spdlog|pqxx|/build/|/warp/include|_deps/' "$build/stage/lib/cmake/warp" ||
+    find "$build/stage" -iname '*spdlog*' -o -iname '*pqxx*' | grep .; then
+    echo "Installed package leaks private dependencies or build paths" >&2
+    exit 1
+fi
 
 # Work on a copy so the incremental build can change an embedded input.
 cmake -E copy_directory examples/consumer "$build/consumer-src"
 cmake -E make_directory "$build/codegen"
-cmake -E copy examples/helpers.cpp "$build/"
+cmake -E copy examples/{helpers.cpp,db_config.hpp} "$build/"
 cmake -E copy examples/codegen/{embedded_users.hpp,embedded_users.cpp,embedded_server.cpp,users_resource_example.cpp,users_api.yaml} "$build/codegen/"
 cmake -E copy examples/codegen/{orders_example.cpp,orders_api.yaml} "$build/codegen/"
 cmake -S "$build/consumer-src" -B "$build/consumer" -DCMAKE_PREFIX_PATH="$build/stage"
 cmake --build "$build/consumer" --verbose
+if [[ $1 == ON ]]; then
+    "$build/consumer/postgres"
+fi
 "$build/consumer/users"
 original=$("$build/consumer/consumer")
 printf 'name: updated\nendpoints:\n  - path: /hello' > "$build/consumer-src/message.yaml"

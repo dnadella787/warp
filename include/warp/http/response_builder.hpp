@@ -4,7 +4,10 @@
 #include <string_view>
 #include <utility>
 
-#include <boost/beast/http.hpp>
+#include <boost/beast/core/string.hpp>
+#include <boost/beast/http/field.hpp>
+#include <boost/beast/http/fields.hpp>
+#include <boost/beast/http/status.hpp>
 #include <boost/json/value.hpp>
 #include <boost/json/serialize.hpp>
 

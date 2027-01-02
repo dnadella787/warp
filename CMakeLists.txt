@@ -10,7 +10,6 @@ if (warp_cxx26_error)
     message(FATAL_ERROR "${warp_cxx26_error}")
 endif()
 
-include(CMakeDependentOption)
 include(CMakePackageConfigHelpers)
 include(FetchContent)
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/WarpCodegen.cmake)
@@ -21,20 +20,34 @@ option(warp_BUILD_TESTS "Build warp test suite" ON)
 option(warp_BUILD_BENCHMARKS "Build warp benchmark suite" OFF)
 option(warp_BUILD_DB "Build optional PostgreSQL module" ON)
 option(WARP_BENCHMARK_SYNC_DB "Enable Synchronous DB benchmarks" OFF)
-cmake_dependent_option(warp_FETCH_BOOST "Fetch Boost via FetchContent if not available" OFF
-    "NOT DEFINED ENV{BOOST_ROOT}" OFF)
+option(warp_FETCH_BOOST "Fetch Boost if no suitable installation is available" OFF)
 
-if (warp_FETCH_BOOST)
-    set(BOOST_ENABLE_CMAKE ON CACHE BOOL "" FORCE)
-    FetchContent_Declare(
-            boost
-            GIT_REPOSITORY https://github.com/boostorg/boost.git
-            # Update boost version here and the find_package below together
-            GIT_TAG boost-1.90.0
-            UPDATE_DISCONNECTED ON
-            FIND_PACKAGE_ARGS COMPONENTS beast asio json)
-    FetchContent_MakeAvailable(boost)
+set(warp_boost_headers asio beast charconv)
+# Probe in a separate directory. A failed find_package can still define
+# imported targets that collide with the fetched project's aliases.
+add_subdirectory(cmake/boost-probe)
+if (warp_boost_found)
+    find_package(Boost 1.90 CONFIG QUIET REQUIRED COMPONENTS json OPTIONAL_COMPONENTS ${warp_boost_headers})
+else()
+    if (NOT warp_FETCH_BOOST)
+        message(FATAL_ERROR "Install Boost 1.90+ with JSON and headers for ${warp_boost_headers}, "
+            "set Boost_DIR, or configure with -Dwarp_FETCH_BOOST=ON.")
+    endif()
+    block()
+        set(BOOST_INCLUDE_LIBRARIES json ${warp_boost_headers})
+        set(BOOST_SKIP_INSTALL_RULES OFF)
+        set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+        FetchContent_Declare(boost
+            URL https://github.com/boostorg/boost/releases/download/boost-1.90.0/boost-1.90.0-cmake.tar.xz
+            URL_HASH SHA256=aca59f889f0f32028ad88ba6764582b63c916ce5f77b31289ad19421a96c555f)
+        FetchContent_MakeAvailable(boost)
+    endblock()
 endif ()
+
+# Select again in the consumer, whose Boost layout may differ from ours.
+foreach(component IN LISTS warp_boost_headers)
+    set(warp_boost_${component} "$<IF:$<TARGET_EXISTS:Boost::${component}>,Boost::${component},Boost::headers>")
+endforeach()
 
 if (warp_BUILD_DB)
     set(LIBPQXX_BUILD_TEST OFF CACHE BOOL "" FORCE)
@@ -44,11 +57,15 @@ if (warp_BUILD_DB)
 
     FetchContent_Declare(
             libpqxx
+            EXCLUDE_FROM_ALL
             GIT_REPOSITORY https://github.com/jtv/libpqxx.git
             GIT_TAG 8.0.1
             UPDATE_DISCONNECTED ON)
-    FetchContent_MakeAvailable(libpqxx)
-    # The default static libpqxx is linked into the shared warp_db_postgres library.
+    block()
+        set(BUILD_SHARED_LIBS OFF)
+        FetchContent_MakeAvailable(libpqxx)
+    endblock()
+    # Embed libpqxx in warp_db_postgres even for shared builds.
     set_target_properties(pqxx PROPERTIES POSITION_INDEPENDENT_CODE ON)
 endif ()
 
@@ -86,17 +103,15 @@ if (NOT spdlog_FOUND)
     set(SPDLOG_BUILD_BENCH OFF CACHE BOOL "" FORCE)
     set(SPDLOG_BUILD_WARNINGS OFF CACHE BOOL "" FORCE)
     set(SPDLOG_FMT_EXTERNAL OFF CACHE BOOL "" FORCE)
-    set(SPDLOG_INSTALL ON CACHE BOOL "" FORCE)
-
     FetchContent_Declare(
             spdlog
+            EXCLUDE_FROM_ALL
             GIT_REPOSITORY https://github.com/gabime/spdlog.git
             GIT_TAG v1.17.0
             UPDATE_DISCONNECTED ON)
     FetchContent_MakeAvailable(spdlog)
 endif ()
 
-find_package(Boost 1.90 REQUIRED COMPONENTS json)
 find_package(OpenSSL REQUIRED)
 find_package(Threads REQUIRED)
 if (warp_BUILD_DB)
@@ -109,12 +124,15 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 
 add_library(warp_cxx26 INTERFACE)
+target_include_directories(warp_cxx26 INTERFACE
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+    $<INSTALL_INTERFACE:include>)
 target_compile_features(warp_cxx26 INTERFACE cxx_std_26)
 target_compile_options(warp_cxx26 INTERFACE $<$<COMPILE_LANGUAGE:CXX>:-freflection>)
-target_link_libraries(warp_cxx26 INTERFACE Boost::headers)
+# Embedded YAML uses constexpr FastFloat headers, without the Charconv library.
+target_link_libraries(warp_cxx26 INTERFACE "$<COMPILE_ONLY:${warp_boost_charconv}>")
 
 add_library(warp_json INTERFACE)
-target_include_directories(warp_json INTERFACE $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
 target_link_libraries(warp_json INTERFACE warp_cxx26 Boost::json)
 
 set(warp_codegen_sources
@@ -148,75 +166,41 @@ add_library(
     warp_codegen_core
         ${warp_codegen_sources})
 
-target_include_directories(
-    warp_codegen_core
-    PUBLIC
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-        $<INSTALL_INTERFACE:include>
-    PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/src)
-
-target_link_libraries(
-    warp_codegen_core
-    PUBLIC
-        warp_cxx26
-        Boost::json
-        Boost::headers)
+target_include_directories(warp_codegen_core PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(warp_codegen_core PUBLIC warp_cxx26)
 
 add_library(
     warp_http SHARED
         ${warp_http_sources})
 
-target_include_directories(
-    warp_http
-    PUBLIC
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-        $<INSTALL_INTERFACE:include>
-    PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_include_directories(warp_http PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 
 target_link_libraries(
     warp_http
     PUBLIC
-        warp_cxx26
-        Boost::json
-        Boost::headers
-        spdlog::spdlog_header_only
+        warp_json
+        ${warp_boost_asio}
+        ${warp_boost_beast}
     PRIVATE
+        spdlog::spdlog_header_only
         OpenSSL::SSL
         OpenSSL::Crypto
         Threads::Threads)
 
 add_library(warp_codegen_runtime INTERFACE)
-target_include_directories(
-    warp_codegen_runtime
-    INTERFACE
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-        $<INSTALL_INTERFACE:include>)
-target_link_libraries(
-    warp_codegen_runtime
-    INTERFACE
-        warp_http
-        Boost::json
-        Boost::headers)
+target_link_libraries(warp_codegen_runtime INTERFACE warp_http)
 
 if (warp_BUILD_DB)
     add_library(
         warp_db_postgres SHARED
             ${warp_db_postgres_sources})
 
-    target_include_directories(
-        warp_db_postgres
-        PUBLIC
-            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-            $<INSTALL_INTERFACE:include>)
-
+    # The pool uses executors and awaitables only, without stackful spawn or deadline timers.
     target_link_libraries(
         warp_db_postgres
         PUBLIC
             warp_cxx26
-            Boost::json
-            Boost::headers
+            "$<IF:$<TARGET_EXISTS:Boost::asio_core>,Boost::asio_core,${warp_boost_asio}>"
         PRIVATE
             Threads::Threads
             libpqxx::pqxx)
@@ -228,10 +212,6 @@ add_executable(
 
 set_target_properties(warp_codegen_cli PROPERTIES OUTPUT_NAME warp_codegen)
 
-target_include_directories(
-    warp_codegen_cli
-    PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(
     warp_codegen_cli
     PRIVATE
@@ -251,8 +231,7 @@ install(TARGETS ${warp_install_targets}
     EXPORT warpTargets
     ARCHIVE DESTINATION lib
     LIBRARY DESTINATION lib
-    RUNTIME DESTINATION bin
-    INCLUDES DESTINATION include)
+    RUNTIME DESTINATION bin)
 
 set(warp_public_headers
     include/warp/warp.hpp
@@ -276,9 +255,6 @@ set(warp_public_headers
     include/warp/codegen/generator.hpp
     include/warp/codegen/http_adapter.hpp
     include/warp/codegen/json_object_contract.hpp
-    include/warp/db/postgres/connection_config.hpp
-    include/warp/db/postgres/connection_pool.hpp
-    include/warp/db/postgres/result.hpp
     include/warp/http/body_builder.hpp
     include/warp/http/contracts.hpp
     include/warp/http/detail/url_component_decode.hpp
@@ -310,6 +286,13 @@ set(warp_public_headers
     include/warp/ssl/file_cert_loader.hpp
     include/warp/ssl/ssl_config.hpp)
 
+if (warp_BUILD_DB)
+    list(APPEND warp_public_headers
+        include/warp/db/postgres/connection_config.hpp
+        include/warp/db/postgres/connection_pool.hpp
+        include/warp/db/postgres/result.hpp)
+endif()
+
 foreach(warp_public_header IN LISTS warp_public_headers)
     get_filename_component(warp_public_header_dir "${warp_public_header}" DIRECTORY)
     string(REPLACE "include/" "" warp_public_install_dir "${warp_public_header_dir}")
@@ -330,6 +313,7 @@ install(FILES
     ${CMAKE_CURRENT_BINARY_DIR}/warpConfig.cmake
     ${CMAKE_CURRENT_BINARY_DIR}/warpConfigVersion.cmake
     ${CMAKE_CURRENT_SOURCE_DIR}/cmake/WarpCodegen.cmake
+    ${CMAKE_CURRENT_SOURCE_DIR}/cmake/WarpBoost.cmake
     ${CMAKE_CURRENT_SOURCE_DIR}/cmake/WarpCxx26.cmake
     ${CMAKE_CURRENT_SOURCE_DIR}/cmake/warp_probe.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/cmake/warp_probe.txt

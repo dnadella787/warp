@@ -50,6 +50,54 @@ from the users resource and installs into `stage/` under each build tree.
 It then builds a separate consumer, changes only its embedded `message.yaml`
 and checks that rebuilding changes the resource name in the executable's output.
 
+## Boost and installed dependencies
+
+Warp looks for Boost 1.90 or newer through its CMake config package. It uses
+the Asio, Beast and JSON component targets and the Charconv headers used by
+the constexpr YAML parser. Boost.Build (`b2`) installations like the dev image
+provide header-only dependencies through `Boost::headers`. Set `Boost_DIR` to
+the directory containing `BoostConfig.cmake` for a nonstandard installation.
+
+For an offline library build, install Boost, OpenSSL and spdlog development
+packages first. Disable tests, benchmarks and PostgreSQL or supply local
+sources for their dependencies. For example, inside `dev` after an initial
+baseline, use the cached spdlog source tree.
+
+```bash
+cmake -S . -B /build/offline -Dwarp_FETCH_BOOST=OFF -Dwarp_BUILD_DB=OFF \
+  -Dwarp_BUILD_TESTS=OFF -Dwarp_BUILD_EXAMPLES=OFF \
+  -DFETCHCONTENT_SOURCE_DIR_SPDLOG=/build/no-db/_deps/spdlog-src
+cmake --build /build/offline
+cmake --install /build/offline --prefix /build/offline/stage
+```
+
+Without a suitable Boost installation, enable fetching. Warp verifies the
+Boost 1.90.0 CMake release archive against its pinned SHA-256 digest, builds
+the requested modules and their transitive dependencies, and installs them
+beside Warp. A compatible installed Boost always takes precedence and stays
+external. The installed Warp package never downloads dependencies.
+
+```bash
+cmake -S . -B /build/fetched -Dwarp_FETCH_BOOST=ON -Dwarp_BUILD_DB=OFF
+cmake --build /build/fetched
+cmake --install /build/fetched --prefix /build/fetched/stage
+cmake -S examples/consumer -B /build/app -DCMAKE_PREFIX_PATH=/build/fetched/stage
+cmake --build /build/app
+```
+
+Keep the Boost package available to `find_package(warp CONFIG REQUIRED)`.
+HTTP exposes Beast messages, Asio awaitables and Boost.JSON. PostgreSQL
+exposes Asio executors and awaitables. Its [standalone consumer](../examples/consumer/postgres.cpp)
+links only `warp::warp_db_postgres` and runs against the local fixture.
+DB-disabled installations omit that target and its headers. The baseline
+checks both installs for private libraries, headers and build paths.
+
+Warp keeps spdlog and libpqxx private. Consumers need neither development
+package. At runtime the HTTP library needs OpenSSL and any dynamically
+linked Boost libraries. The PostgreSQL library needs libpq. Keep the C++
+runtime and shared dependencies on the system loader path. Embedded
+applications need neither YAML nor the generator at runtime.
+
 ## Installed consumer
 
 After the DB-disabled baseline, build the [example](../examples/consumer)

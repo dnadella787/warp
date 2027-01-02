@@ -24,8 +24,7 @@ target_sources(warp_example_request
         request.cpp)
 target_link_libraries(warp_example_request
     PRIVATE
-        warp_http
-        Boost::headers)
+        warp_http)
 
 add_executable(warp_custom_logger_server)
 target_sources(warp_custom_logger_server

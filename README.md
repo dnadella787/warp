@@ -33,7 +33,8 @@ Requirements:
 
 - CMake `3.31+`
 - GCC and libstdc++ `16.2` with C++26 reflection and `#embed`
-- Boost `1.90+` with `Boost::json`
+- Boost `1.90+` with JSON, Asio, Beast and Charconv headers, or
+  [enable the verified Boost download](docs/linux.md#boost-and-installed-dependencies)
 - OpenSSL development files and the `openssl` CLI for test certificates
 - PostgreSQL client libraries only when `warp_BUILD_DB=ON`
 
@@ -234,12 +235,24 @@ Example:
      })
 ```
 
+Obtain a `warp::db::postgres::result` from the pool. The constructor taking a
+native libpqxx result is no longer public. Copies share the query data. Keep
+one owning result alive while using views from `value()` or `column_name()`.
+
 ### Logging
 
 Warp exposes a small `warp::log` wrapper over `spdlog`. In normal use you configure sinks through `warp::log::sink`, create a `warp::log::logger`, and optionally install it in two places:
 
 - `logger.set_as_default()` for application-level `warp::log::info(...)` style logging
 - `warp::server::server_builder::logger(...)` for Warp server internals such as listener/session/server error paths
+
+Formatted calls such as `warp::log::info("port {:d}", port)` use compile-time
+`std::format_string` checks. Define `std::formatter` for custom types. Migrate
+fmt-only formatters and named arguments to standard formatters and positional
+arguments. Pass runtime text as a single message or as an argument to `"{}"`.
+Disabled levels skip formatting, though C++ still evaluates the arguments.
+Formatter exceptions propagate to the caller. Sink patterns still use spdlog
+syntax. Rebuild consumers after upgrading.
 
 ```cpp
 #include <warp/warp.hpp>

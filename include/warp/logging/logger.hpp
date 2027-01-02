@@ -1,14 +1,14 @@
 #pragma once
 
+#include <format>
 #include <initializer_list>
 #include <iterator>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
-
-#include <spdlog/spdlog.h>
 
 #include "warp/logging/sink.hpp"
 
@@ -26,7 +26,7 @@ enum class level {
 
 namespace detail {
 
-[[nodiscard]] spdlog::level::level_enum to_spdlog_level(level value) noexcept;
+void log_formatted(level log_level, std::string_view fmt, std::format_args args);
 
 } // namespace detail
 
@@ -65,52 +65,43 @@ public:
 	void critical(std::string_view message) const;
 
 	template <typename... Args>
-	void trace(spdlog::format_string_t<Args...> fmt, Args &&...args) const {
-		log_formatted(level::trace, fmt, std::forward<Args>(args)...);
+	void trace(std::format_string<Args...> fmt, Args &&...args) const {
+		log_formatted(level::trace, fmt.get(), std::make_format_args(args...));
 	}
 
 	template <typename... Args>
-	void debug(spdlog::format_string_t<Args...> fmt, Args &&...args) const {
-		log_formatted(level::debug, fmt, std::forward<Args>(args)...);
+	void debug(std::format_string<Args...> fmt, Args &&...args) const {
+		log_formatted(level::debug, fmt.get(), std::make_format_args(args...));
 	}
 
 	template <typename... Args>
-	void info(spdlog::format_string_t<Args...> fmt, Args &&...args) const {
-		log_formatted(level::info, fmt, std::forward<Args>(args)...);
+	void info(std::format_string<Args...> fmt, Args &&...args) const {
+		log_formatted(level::info, fmt.get(), std::make_format_args(args...));
 	}
 
 	template <typename... Args>
-	void warn(spdlog::format_string_t<Args...> fmt, Args &&...args) const {
-		log_formatted(level::warn, fmt, std::forward<Args>(args)...);
+	void warn(std::format_string<Args...> fmt, Args &&...args) const {
+		log_formatted(level::warn, fmt.get(), std::make_format_args(args...));
 	}
 
 	template <typename... Args>
-	void error(spdlog::format_string_t<Args...> fmt, Args &&...args) const {
-		log_formatted(level::error, fmt, std::forward<Args>(args)...);
+	void error(std::format_string<Args...> fmt, Args &&...args) const {
+		log_formatted(level::error, fmt.get(), std::make_format_args(args...));
 	}
 
 	template <typename... Args>
-	void critical(spdlog::format_string_t<Args...> fmt, Args &&...args) const {
-		log_formatted(level::critical, fmt, std::forward<Args>(args)...);
+	void critical(std::format_string<Args...> fmt, Args &&...args) const {
+		log_formatted(level::critical, fmt.get(), std::make_format_args(args...));
 	}
 
 private:
-	friend void set_default_logger(const logger &new_default);
-	explicit logger(std::shared_ptr<spdlog::logger> impl) noexcept;
-	[[nodiscard]] static std::shared_ptr<spdlog::logger> make_impl(std::string name, sink single_sink);
-	[[nodiscard]] static std::shared_ptr<spdlog::logger> make_impl(std::string name, std::initializer_list<sink> sinks);
-	[[nodiscard]] static std::shared_ptr<spdlog::logger> make_impl(std::string name, std::vector<sink> sinks);
+	struct impl;
+	explicit logger(std::shared_ptr<impl> impl) noexcept;
+	[[nodiscard]] static std::shared_ptr<impl> make_impl(std::string name, std::span<const sink> sinks);
 	void log_message(level log_level, std::string_view message) const;
+	void log_formatted(level log_level, std::string_view fmt, std::format_args args) const;
 
-	template <typename... Args>
-	void log_formatted(level log_level, spdlog::format_string_t<Args...> fmt, Args &&...args) const {
-		if (!impl_) {
-			return;
-		}
-		impl_->log(detail::to_spdlog_level(log_level), fmt, std::forward<Args>(args)...);
-	}
-
-	std::shared_ptr<spdlog::logger> impl_;
+	std::shared_ptr<impl> impl_;
 };
 
 [[nodiscard]] logger default_logger();
@@ -127,33 +118,33 @@ void error(std::string_view message);
 void critical(std::string_view message);
 
 template <typename... Args>
-void trace(spdlog::format_string_t<Args...> fmt, Args &&...args) {
-	spdlog::trace(fmt, std::forward<Args>(args)...);
+void trace(std::format_string<Args...> fmt, Args &&...args) {
+	detail::log_formatted(level::trace, fmt.get(), std::make_format_args(args...));
 }
 
 template <typename... Args>
-void debug(spdlog::format_string_t<Args...> fmt, Args &&...args) {
-	spdlog::debug(fmt, std::forward<Args>(args)...);
+void debug(std::format_string<Args...> fmt, Args &&...args) {
+	detail::log_formatted(level::debug, fmt.get(), std::make_format_args(args...));
 }
 
 template <typename... Args>
-void info(spdlog::format_string_t<Args...> fmt, Args &&...args) {
-	spdlog::info(fmt, std::forward<Args>(args)...);
+void info(std::format_string<Args...> fmt, Args &&...args) {
+	detail::log_formatted(level::info, fmt.get(), std::make_format_args(args...));
 }
 
 template <typename... Args>
-void warn(spdlog::format_string_t<Args...> fmt, Args &&...args) {
-	spdlog::warn(fmt, std::forward<Args>(args)...);
+void warn(std::format_string<Args...> fmt, Args &&...args) {
+	detail::log_formatted(level::warn, fmt.get(), std::make_format_args(args...));
 }
 
 template <typename... Args>
-void error(spdlog::format_string_t<Args...> fmt, Args &&...args) {
-	spdlog::error(fmt, std::forward<Args>(args)...);
+void error(std::format_string<Args...> fmt, Args &&...args) {
+	detail::log_formatted(level::error, fmt.get(), std::make_format_args(args...));
 }
 
 template <typename... Args>
-void critical(spdlog::format_string_t<Args...> fmt, Args &&...args) {
-	spdlog::critical(fmt, std::forward<Args>(args)...);
+void critical(std::format_string<Args...> fmt, Args &&...args) {
+	detail::log_formatted(level::critical, fmt.get(), std::make_format_args(args...));
 }
 
 } // namespace warp::log

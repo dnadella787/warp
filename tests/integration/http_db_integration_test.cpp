@@ -10,6 +10,8 @@
 
 #include <memory>
 #include <string>
+#include <string_view>
+#include <utility>
 
 namespace warp::tests {
 
@@ -17,18 +19,45 @@ namespace asio = boost::asio;
 namespace http = boost::beast::http;
 namespace support = integration_support;
 
-TEST(HttpDbIntegrationTest, DbRouteReturnsRequestedIdAndDatabaseNameWhenEnvironmentIsConfigured) {
-	const auto env = support::load_db_env();
-	if (!env) {
-		GTEST_SKIP() << "Skipping DB integration test: WARP_DB_USER / WARP_DB_PASSWORD / WARP_DB_NAME not set";
+class HttpDbIntegrationTest : public ::testing::Test {
+protected:
+	void SetUp() override {
+		const auto env = support::load_db_env();
+		if (!env) {
+			GTEST_SKIP() << "Skipping DB integration test: WARP_DB_USER / WARP_DB_PASSWORD / WARP_DB_NAME not set";
+		}
+		if (const auto probe_error = support::probe_db_connection(*env)) {
+			GTEST_SKIP() << "Skipping DB integration test: " << *probe_error;
+		}
+		config = support::make_db_config(*env);
 	}
 
-	if (const auto probe_error = support::probe_db_connection(*env)) {
-		GTEST_SKIP() << "Skipping DB integration test: " << *probe_error;
-	}
+	db::postgres::connection_config config;
+};
 
-	auto db_pool = std::make_shared<warp::db::postgres::connection_pool>(asio::system_executor {},
-	                                                                     support::make_db_config(*env), 4, 2);
+TEST_F(HttpDbIntegrationTest, ResultCopyKeepsViewsAliveAfterPoolDestruction) {
+	db::postgres::result copy;
+	std::string_view name;
+	std::string_view value;
+	{
+		db::postgres::connection_pool pool(asio::system_executor {}, config, 1, 1);
+		const auto original = pool.sync_query("select 'Ada' as username, null::text as nickname");
+		name = original.column_name(0);
+		value = original.value(0, 0);
+		copy = original;
+	}
+	const auto moved = std::move(copy);
+	EXPECT_EQ(moved.rows(), 1);
+	EXPECT_EQ(moved.columns(), 2);
+	EXPECT_EQ(name, "username");
+	EXPECT_EQ(value, "Ada");
+	EXPECT_FALSE(moved.value_is_null(0, 0));
+	EXPECT_TRUE(moved.value_is_null(0, 1));
+	EXPECT_TRUE(moved.value(0, 1).empty());
+}
+
+TEST_F(HttpDbIntegrationTest, DbRouteReturnsRequestedIdAndDatabaseNameWhenEnvironmentIsConfigured) {
+	auto db_pool = std::make_shared<db::postgres::connection_pool>(asio::system_executor {}, config, 4, 2);
 
 	support::server_fixture fixture(
 	    warp::server::server_builder().get<"/db/{id}">([db_pool](warp::request req) -> warp::awaitable<warp::response> {

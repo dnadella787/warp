@@ -5,7 +5,6 @@
 #include <boost/asio/use_awaitable.hpp>
 #include <boost/asio/steady_timer.hpp>
 #include <boost/asio/this_coro.hpp>
-#include <boost/scope/scope_exit.hpp>
 #include <future>
 #include <gtest/gtest.h>
 
@@ -78,8 +77,13 @@ TEST(GeneratedInterface, OwnsServiceWhileDestroyingSuspendedHandler) {
 		}
 
 		warp::awaitable<interfaces::jobs_submit_response> submit(interfaces::jobs_submit_request) override {
-			boost::scope::scope_exit cleanup(
-			    [owner = weak_from_this(), &alive = alive_at_cleanup] { alive = !owner.expired(); });
+			struct lifetime_probe {
+				std::weak_ptr<pending> owner;
+				bool &alive;
+				~lifetime_probe() {
+					alive = !owner.expired();
+				}
+			} cleanup {weak_from_this(), alive_at_cleanup};
 			boost::asio::steady_timer timer(co_await boost::asio::this_coro::executor, std::chrono::hours(1));
 			started.set_value();
 			co_await timer.async_wait(boost::asio::use_awaitable);

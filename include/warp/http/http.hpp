@@ -4,11 +4,13 @@
 
 #pragma once
 #include <functional>
+#include <variant>
 
 #include "request.hpp"
 #include "response.hpp"
 
 #include <boost/asio/awaitable.hpp>
+#include <boost/beast/http/verb.hpp>
 
 namespace warp::http {
 

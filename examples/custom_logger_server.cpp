@@ -35,7 +35,7 @@ int main() {
 	                  })
 	                  .build();
 
-	warp::log::info("Custom logger example server listening on http://127.0.0.1:8080");
+	warp::log::info("Custom logger example server listening on http://127.0.0.1:{:d}", 8080);
 	warp::log::info("Logs will be written to stdout and warp-custom-server.log with info-level flushing enabled");
 	server.run();
 	return 0;

@@ -3,16 +3,11 @@
 #include <memory>
 #include <string_view>
 
-namespace pqxx {
-class result;
-} // namespace pqxx
-
 namespace warp::db::postgres {
 
 class result {
 public:
 	result();
-	explicit result(std::shared_ptr<pqxx::result> data);
 	result(const result &);
 	result(result &&) noexcept;
 	result &operator=(const result &);
@@ -21,12 +16,16 @@ public:
 
 	[[nodiscard]] int rows() const;
 	[[nodiscard]] int columns() const;
+	// Views remain valid while any copy of this result owns the data.
 	[[nodiscard]] std::string_view column_name(int index) const;
 	[[nodiscard]] std::string_view value(int row, int column) const;
 	[[nodiscard]] bool value_is_null(int row, int column) const;
 
 private:
-	std::shared_ptr<pqxx::result> data_;
+	friend class connection_pool;
+	struct storage;
+	explicit result(std::shared_ptr<const storage> data);
+	std::shared_ptr<const storage> data_;
 };
 
 } // namespace warp::db::postgres

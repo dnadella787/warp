@@ -144,7 +144,7 @@ target_link_libraries(warp_http_unit_tests PRIVATE OpenSSL::SSL OpenSSL::Crypto)
 # Keep the allocation counter local to this process.
 add_executable(warp_validation_allocations validation_allocations.cpp)
 target_include_directories(warp_validation_allocations PRIVATE "${PROJECT_SOURCE_DIR}/examples")
-target_link_libraries(warp_validation_allocations PRIVATE warp_json)
+target_link_libraries(warp_validation_allocations PRIVATE warp_http)
 add_test(NAME ValidationAllocations COMMAND warp_validation_allocations)
 
 add_warp_runtime_gtest_suite(warp_http_smoke_tests
@@ -243,7 +243,8 @@ endif ()
 
 add_test(NAME EmbeddedYaml.CompileErrors
     COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/compile/embedded_yaml_errors.sh
-            ${CMAKE_CXX_COMPILER} ${PROJECT_SOURCE_DIR}/include)
+            ${CMAKE_CXX_COMPILER} "-I$<JOIN:$<TARGET_PROPERTY:warp_codegen_core,INCLUDE_DIRECTORIES>,;-I>"
+    COMMAND_EXPAND_LISTS)
 
 add_test(NAME EmbeddedResource.CompileErrors
     COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/compile/embedded_resource_errors.sh

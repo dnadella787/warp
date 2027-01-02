@@ -1,0 +1,20 @@
+# Modular installs provide component targets. Boost.Build (b2) instead
+# installs these headers together under Boost::headers.
+block(PROPAGATE warp_boost_found)
+    set(warp_boost_found TRUE)
+    if (NOT Boost_FOUND OR NOT TARGET Boost::json)
+        set(warp_boost_found FALSE)
+    endif()
+    set(asio_header asio/awaitable.hpp)
+    set(beast_header beast/http/message.hpp)
+    set(charconv_header charconv/detail/fast_float/fast_float.hpp)
+    foreach(component IN LISTS warp_boost_headers)
+        if (NOT TARGET Boost::${component})
+            find_path(warp_${component}_dir "boost/${${component}_header}"
+                PATHS ${Boost_INCLUDE_DIRS} NO_DEFAULT_PATH NO_CACHE)
+            if (NOT warp_${component}_dir)
+                set(warp_boost_found FALSE)
+            endif()
+        endif()
+    endforeach()
+endblock()

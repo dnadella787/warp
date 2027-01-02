@@ -1,4 +1,5 @@
 #include "connection_pool_impl.hpp"
+#include "result_storage.hpp"
 
 #include <algorithm>
 #include <future>
@@ -115,8 +116,7 @@ result connection_pool::impl::execute_query(std::string sql) {
 		pqxx::work txn(*conn);
 		auto pq_res = txn.exec(sql);
 		txn.commit();
-		auto shared = std::make_shared<pqxx::result>(std::move(pq_res));
-		result wrapped {std::move(shared)};
+		result wrapped {std::make_shared<result::storage>(std::move(pq_res))};
 		release(std::move(conn));
 		return wrapped;
 	} catch (...) {
